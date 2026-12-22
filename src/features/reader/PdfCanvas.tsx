@@ -1,4 +1,4 @@
-import React, { forwardRef, useImperativeHandle, useRef } from 'react';
+import React, { forwardRef, memo, useImperativeHandle, useMemo, useRef } from 'react';
 import {
   ActivityIndicator,
   NativeModules,
@@ -63,8 +63,8 @@ if (!isExpoGo && hasBlobUtilNative) {
   }
 }
 
-export const PdfCanvas = forwardRef<PdfCanvasHandle, PdfCanvasProps>(
-  function PdfCanvas(
+export const PdfCanvas = memo(
+  forwardRef<PdfCanvasHandle, PdfCanvasProps>(function PdfCanvas(
     {
       filePath,
       initialPage,
@@ -80,6 +80,7 @@ export const PdfCanvas = forwardRef<PdfCanvasHandle, PdfCanvasProps>(
   ) {
     const { colors, typography } = useTheme();
     const pdfRef = useRef<PdfRef>(null);
+    const source = useMemo(() => ({ uri: filePath, cache: false }), [filePath]);
 
     useImperativeHandle(ref, () => ({
       setPage: (pageNumber: number) => {
@@ -135,7 +136,7 @@ export const PdfCanvas = forwardRef<PdfCanvasHandle, PdfCanvasProps>(
     return (
       <Pdf
         ref={pdfRef}
-        source={{ uri: filePath, cache: false }}
+        source={source}
         page={initialPage}
         password={password}
         horizontal={readingMode === 'horizontal'}
@@ -173,7 +174,7 @@ export const PdfCanvas = forwardRef<PdfCanvasHandle, PdfCanvasProps>(
         }}
       />
     );
-  }
+  })
 );
 
 const styles = StyleSheet.create({

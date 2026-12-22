@@ -53,11 +53,16 @@ export default function ReaderScreen() {
   const setSavedBrightness = usePreferencesStore((s) => s.setCustomBrightness);
 
   const pdfRef = useRef<PdfCanvasHandle>(null);
-  const initialPage = useMemo(() => {
+
+  // Capture initial page ONCE on mount so updating book.currentPage during scrolling
+  // never feeds a new `page` prop back into <Pdf> (which causes native scroll snap glitches).
+  const initialPageRef = useRef<number | null>(null);
+  if (initialPageRef.current === null) {
     const fromParam = pageParam ? parseInt(pageParam, 10) : NaN;
-    if (!Number.isNaN(fromParam) && fromParam >= 1) return fromParam;
-    return book?.currentPage ?? 1;
-  }, [pageParam, book?.currentPage]);
+    initialPageRef.current =
+      !Number.isNaN(fromParam) && fromParam >= 1 ? fromParam : book?.currentPage ?? 1;
+  }
+  const initialPage = initialPageRef.current;
 
   const [currentPage, setCurrentPage] = useState(initialPage);
   const [totalPages, setTotalPages] = useState(book?.pageCount ?? 0);
@@ -73,6 +78,26 @@ export default function ReaderScreen() {
 
   const chromeOpacity = useSharedValue(1);
   const originalBrightnessRef = useRef<number | null>(null);
+  const pendingProgressRef = useRef<{ page: number; total: number } | null>(null);
+  const persistTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const flushProgress = useCallback(() => {
+    if (persistTimerRef.current) {
+      clearTimeout(persistTimerRef.current);
+      persistTimerRef.current = null;
+    }
+    if (book && pendingProgressRef.current) {
+      const { page, total } = pendingProgressRef.current;
+      pendingProgressRef.current = null;
+      void updateReadingProgress(book.id, page, total);
+    }
+  }, [book, updateReadingProgress]);
+
+  useEffect(() => {
+    return () => {
+      flushProgress();
+    };
+  }, [flushProgress]);
 
   const bookBookmarks = useMemo(
     () => allBookmarks.filter((bm) => bm.bookId === id).sort((a, b) => a.page - b.page),
@@ -147,10 +172,16 @@ export default function ReaderScreen() {
       setCurrentPage(page);
       if (numPages > 0) setTotalPages(numPages);
       if (book) {
-        void updateReadingProgress(book.id, page, numPages);
+        pendingProgressRef.current = { page, total: numPages };
+        if (persistTimerRef.current) {
+          clearTimeout(persistTimerRef.current);
+        }
+        persistTimerRef.current = setTimeout(() => {
+          flushProgress();
+        }, 400);
       }
     },
-    [book, updateReadingProgress]
+    [book, flushProgress]
   );
 
   const handleJumpToPage = useCallback((page: number) => {
@@ -174,6 +205,18 @@ export default function ReaderScreen() {
       added ? Haptics.ImpactFeedbackStyle.Light : Haptics.ImpactFeedbackStyle.Soft
     );
   };
+
+  const handleSingleTap = useCallback(() => {
+    setControlsVisible((v) => !v);
+  }, []);
+
+  const handlePdfError = useCallback((msg: string, isPasswordErr: boolean) => {
+    if (isPasswordErr) {
+      setNeedsPassword(true);
+    } else {
+      setPdfError(msg);
+    }
+  }, []);
 
   const handlePasswordSubmit = () => {
     if (!passwordInput) return;
@@ -270,14 +313,8 @@ export default function ReaderScreen() {
           password={activePassword}
           onLoadComplete={handleLoadComplete}
           onPageChanged={handlePageChanged}
-          onSingleTap={() => setControlsVisible((v) => !v)}
-          onError={(msg, isPasswordErr) => {
-            if (isPasswordErr) {
-              setNeedsPassword(true);
-            } else {
-              setPdfError(msg);
-            }
-          }}
+          onSingleTap={handleSingleTap}
+          onError={handlePdfError}
         />
       )}
 
