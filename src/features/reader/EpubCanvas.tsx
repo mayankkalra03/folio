@@ -65,6 +65,7 @@ export const EpubCanvas = memo(
     const insets = useSafeAreaInsets();
 
     const loadedBookRef = useRef<LoadedEpub | null>(null);
+    const chapterCacheRef = useRef<Map<string, string>>(new Map());
     const currentScrollRef = useRef<number>(initialScrollRatio);
     // Lock initial safe-area insets so toggling the StatusBar when tapping to reveal
     // the menu never changes insets and never reloads the WebView HTML.
@@ -111,34 +112,70 @@ export const EpubCanvas = memo(
       };
     }, [filePath, onLoadComplete, onError]);
 
-    // Render active chapter whenever chapter or typography/theme changes
+    // Render active chapter (using pre-cached HTML when available) and prefetch neighbors
     useEffect(() => {
       if (!bookReady || !loadedBookRef.current) return;
       let cancelled = false;
 
-      async function renderChapter() {
+      const styleKey = `${colors.background}|${colors.text}|${fontFamily}|${fontSize}|${lineHeight}`;
+      const makeOptions = (scrollRatio: number) => ({
+        backgroundColor: colors.background,
+        textColor: colors.text,
+        mutedColor: colors.textMuted,
+        accentColor: colors.accent,
+        borderColor: colors.border,
+        fontFamily,
+        fontSize,
+        lineHeight,
+        initialScrollRatio: scrollRatio,
+        topInset: lockedTopInsetRef.current,
+        bottomInset: lockedBottomInsetRef.current,
+      });
+
+      async function renderAndPrefetch() {
         const book = loadedBookRef.current;
         if (!book) return;
-        const rendered = await renderEpubChapterHtml(book, activeChapter, {
-          backgroundColor: colors.background,
-          textColor: colors.text,
-          mutedColor: colors.textMuted,
-          accentColor: colors.accent,
-          borderColor: colors.border,
-          fontFamily,
-          fontSize,
-          lineHeight,
-          initialScrollRatio: currentScrollRef.current || pendingScrollRatio,
-          topInset: lockedTopInsetRef.current,
-          bottomInset: lockedBottomInsetRef.current,
-        });
-        if (!cancelled) {
-          setRenderedChapter(activeChapter);
-          setHtml(rendered);
+
+        const targetScroll = currentScrollRef.current || pendingScrollRatio;
+        const cacheKey = `${activeChapter}|${targetScroll.toFixed(2)}|${styleKey}`;
+        let rendered = chapterCacheRef.current.get(cacheKey);
+
+        if (!rendered) {
+          rendered = await renderEpubChapterHtml(book, activeChapter, makeOptions(targetScroll));
+          chapterCacheRef.current.set(cacheKey, rendered);
+        }
+
+        if (cancelled) return;
+        setRenderedChapter(activeChapter);
+        setHtml(rendered);
+
+        // Prefetch next chapter (at start: 0) and previous chapter (at end: 1) in background
+        const neighbors: { ch: number; scroll: number }[] = [];
+        if (activeChapter < book.spine.length) {
+          neighbors.push({ ch: activeChapter + 1, scroll: 0 });
+        }
+        if (activeChapter > 1) {
+          neighbors.push({ ch: activeChapter - 1, scroll: 1 });
+        }
+
+        for (const n of neighbors) {
+          if (cancelled) break;
+          const nKey = `${n.ch}|${n.scroll.toFixed(2)}|${styleKey}`;
+          if (!chapterCacheRef.current.has(nKey)) {
+            const nHtml = await renderEpubChapterHtml(book, n.ch, makeOptions(n.scroll));
+            if (!cancelled) {
+              // Keep cache bounded to ~12 chapters
+              if (chapterCacheRef.current.size > 12) {
+                const oldest = chapterCacheRef.current.keys().next().value;
+                if (oldest) chapterCacheRef.current.delete(oldest);
+              }
+              chapterCacheRef.current.set(nKey, nHtml);
+            }
+          }
         }
       }
 
-      void renderChapter();
+      void renderAndPrefetch();
       return () => {
         cancelled = true;
       };

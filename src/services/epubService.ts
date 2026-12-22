@@ -657,6 +657,10 @@ export async function renderEpubChapterHtml(
           applyTransform(true);
           reportPage();
         } else if (chapterNum < totalChapters) {
+          // Slide current page cleanly off to the left (never bounce back)
+          track.style.transition = 'transform 160ms ease-out';
+          track.style.transform = 'translate3d(' + (-((currentPage + 1) * pageWidth)) + 'px, 0, 0)';
+          viewport.style.opacity = '0';
           post({ type: 'chapter', chapter: chapterNum + 1, scrollRatio: 0 });
         } else {
           applyTransform(true);
@@ -669,6 +673,10 @@ export async function renderEpubChapterHtml(
           applyTransform(true);
           reportPage();
         } else if (chapterNum > 1) {
+          // Slide current page cleanly off to the right (never bounce back)
+          track.style.transition = 'transform 160ms ease-out';
+          track.style.transform = 'translate3d(' + pageWidth + 'px, 0, 0)';
+          viewport.style.opacity = '0';
           post({ type: 'chapter', chapter: chapterNum - 1, scrollRatio: 1 });
         } else {
           applyTransform(true);
