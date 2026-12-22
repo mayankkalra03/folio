@@ -1,7 +1,19 @@
 import * as SQLite from 'expo-sqlite';
-import { Book, Bookmark, Collection, UserPreferences } from '@/types';
+import { Book, BookFormat, Bookmark, Collection, UserPreferences } from '@/types';
 
 let dbInstance: SQLite.SQLiteDatabase | null = null;
+
+async function ensureColumn(
+  db: SQLite.SQLiteDatabase,
+  table: string,
+  column: string,
+  definition: string
+): Promise<void> {
+  const columns = await db.getAllAsync<{ name: string }>(`PRAGMA table_info(${table})`);
+  if (!columns.some((c) => c.name === column)) {
+    await db.execAsync(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  }
+}
 
 export async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
   if (dbInstance) return dbInstance;
@@ -18,6 +30,7 @@ export async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
 
     CREATE TABLE IF NOT EXISTS books (
       id TEXT PRIMARY KEY NOT NULL,
+      format TEXT NOT NULL DEFAULT 'pdf',
       title TEXT NOT NULL,
       author TEXT,
       file_name TEXT NOT NULL,
@@ -27,6 +40,7 @@ export async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
       thumbnail_path TEXT,
       page_count INTEGER NOT NULL DEFAULT 0,
       current_page INTEGER NOT NULL DEFAULT 1,
+      current_location TEXT,
       progress REAL NOT NULL DEFAULT 0,
       is_password_protected INTEGER NOT NULL DEFAULT 0,
       collection_id TEXT REFERENCES collections(id) ON DELETE SET NULL,
@@ -41,6 +55,7 @@ export async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
       id TEXT PRIMARY KEY NOT NULL,
       book_id TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
       page INTEGER NOT NULL,
+      location TEXT,
       label TEXT,
       created_at INTEGER NOT NULL
     );
@@ -52,12 +67,19 @@ export async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
       value TEXT NOT NULL
     );
   `);
+
+  // Backwards-compatible migrations for libraries created before EPUB support
+  await ensureColumn(db, 'books', 'format', "TEXT NOT NULL DEFAULT 'pdf'");
+  await ensureColumn(db, 'books', 'current_location', 'TEXT');
+  await ensureColumn(db, 'bookmarks', 'location', 'TEXT');
+
   dbInstance = db;
   return db;
 }
 
 interface BookRow {
   id: string;
+  format: string | null;
   title: string;
   author: string | null;
   file_name: string;
@@ -67,6 +89,7 @@ interface BookRow {
   thumbnail_path: string | null;
   page_count: number;
   current_page: number;
+  current_location: string | null;
   progress: number;
   is_password_protected: number;
   collection_id: string | null;
@@ -75,8 +98,10 @@ interface BookRow {
 }
 
 function mapBookRow(row: BookRow): Book {
+  const format: BookFormat = row.format === 'epub' ? 'epub' : 'pdf';
   return {
     id: row.id,
+    format,
     title: row.title,
     author: row.author,
     fileName: row.file_name,
@@ -86,6 +111,7 @@ function mapBookRow(row: BookRow): Book {
     thumbnailPath: row.thumbnail_path,
     pageCount: row.page_count,
     currentPage: row.current_page,
+    currentLocation: row.current_location ?? null,
     progress: row.progress,
     isPasswordProtected: row.is_password_protected === 1,
     collectionId: row.collection_id,
@@ -115,12 +141,13 @@ export async function dbInsertBook(book: Book): Promise<void> {
   const db = await getDatabase();
   await db.runAsync(
     `INSERT INTO books (
-      id, title, author, file_name, file_path, file_size, file_hash,
-      thumbnail_path, page_count, current_page, progress,
+      id, format, title, author, file_name, file_path, file_size, file_hash,
+      thumbnail_path, page_count, current_page, current_location, progress,
       is_password_protected, collection_id, added_at, last_opened_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       book.id,
+      book.format,
       book.title,
       book.author,
       book.fileName,
@@ -130,6 +157,7 @@ export async function dbInsertBook(book: Book): Promise<void> {
       book.thumbnailPath,
       book.pageCount,
       book.currentPage,
+      book.currentLocation,
       book.progress,
       book.isPasswordProtected ? 1 : 0,
       book.collectionId,
@@ -143,23 +171,38 @@ export async function dbUpdateBookProgress(
   bookId: string,
   currentPage: number,
   pageCount: number,
-  lastOpenedAt: number
+  lastOpenedAt: number,
+  currentLocation?: string | null,
+  explicitProgress?: number
 ): Promise<void> {
   const db = await getDatabase();
   const safePageCount = Math.max(pageCount, 0);
-  const progress =
-    safePageCount > 1
-      ? Math.min(1, Math.max(0, (currentPage - 1) / (safePageCount - 1)))
-      : safePageCount === 1
-        ? 1
-        : 0;
+  const computedProgress =
+    explicitProgress !== undefined
+      ? Math.min(1, Math.max(0, explicitProgress))
+      : safePageCount > 1
+        ? Math.min(1, Math.max(0, (currentPage - 1) / (safePageCount - 1)))
+        : safePageCount === 1
+          ? 1
+          : 0;
 
   await db.runAsync(
     `UPDATE books
-     SET current_page = ?, page_count = CASE WHEN ? > 0 THEN ? ELSE page_count END,
-         progress = ?, last_opened_at = ?
+     SET current_page = ?,
+         page_count = CASE WHEN ? > 0 THEN ? ELSE page_count END,
+         current_location = ?,
+         progress = ?,
+         last_opened_at = ?
      WHERE id = ?`,
-    [currentPage, safePageCount, safePageCount, progress, lastOpenedAt, bookId]
+    [
+      currentPage,
+      safePageCount,
+      safePageCount,
+      currentLocation ?? null,
+      computedProgress,
+      lastOpenedAt,
+      bookId,
+    ]
   );
 }
 
@@ -192,6 +235,7 @@ interface BookmarkRow {
   id: string;
   book_id: string;
   page: number;
+  location: string | null;
   label: string | null;
   created_at: number;
 }
@@ -206,6 +250,7 @@ export async function dbGetBookmarksForBook(bookId: string): Promise<Bookmark[]>
     id: r.id,
     bookId: r.book_id,
     page: r.page,
+    location: r.location ?? null,
     label: r.label,
     createdAt: r.created_at,
   }));
@@ -220,6 +265,7 @@ export async function dbGetAllBookmarks(): Promise<Bookmark[]> {
     id: r.id,
     bookId: r.book_id,
     page: r.page,
+    location: r.location ?? null,
     label: r.label,
     createdAt: r.created_at,
   }));
@@ -228,8 +274,15 @@ export async function dbGetAllBookmarks(): Promise<Bookmark[]> {
 export async function dbInsertBookmark(bookmark: Bookmark): Promise<void> {
   const db = await getDatabase();
   await db.runAsync(
-    'INSERT INTO bookmarks (id, book_id, page, label, created_at) VALUES (?, ?, ?, ?, ?)',
-    [bookmark.id, bookmark.bookId, bookmark.page, bookmark.label, bookmark.createdAt]
+    'INSERT INTO bookmarks (id, book_id, page, location, label, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+    [
+      bookmark.id,
+      bookmark.bookId,
+      bookmark.page,
+      bookmark.location,
+      bookmark.label,
+      bookmark.createdAt,
+    ]
   );
 }
 

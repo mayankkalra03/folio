@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import {
+  EpubFontFamily,
   LibrarySortBy,
   LibraryViewMode,
   ReadingMode,
@@ -18,6 +19,9 @@ interface PreferencesState extends UserPreferences {
   setLibraryViewMode: (viewMode: LibraryViewMode) => void;
   setLibrarySortBy: (sortBy: LibrarySortBy) => void;
   setFitPolicy: (fitPolicy: 0 | 1 | 2) => void;
+  setEpubFontFamily: (font: EpubFontFamily) => void;
+  setEpubFontSize: (size: number) => void;
+  setEpubLineHeight: (lineHeight: number) => void;
 }
 
 const defaults: UserPreferences = {
@@ -28,6 +32,9 @@ const defaults: UserPreferences = {
   libraryViewMode: 'grid',
   librarySortBy: 'recent_opened',
   fitPolicy: 0,
+  epubFontFamily: 'serif',
+  epubFontSize: 18,
+  epubLineHeight: 1.65,
 };
 
 export const usePreferencesStore = create<PreferencesState>((set) => ({
@@ -76,5 +83,22 @@ export const usePreferencesStore = create<PreferencesState>((set) => ({
   setFitPolicy: (fitPolicy) => {
     set({ fitPolicy });
     void dbSetPreference('fitPolicy', fitPolicy);
+  },
+
+  setEpubFontFamily: (epubFontFamily) => {
+    set({ epubFontFamily });
+    void dbSetPreference('epubFontFamily', epubFontFamily);
+  },
+
+  setEpubFontSize: (epubFontSize) => {
+    const clamped = Math.min(26, Math.max(14, Math.round(epubFontSize)));
+    set({ epubFontSize: clamped });
+    void dbSetPreference('epubFontSize', clamped);
+  },
+
+  setEpubLineHeight: (epubLineHeight) => {
+    const clamped = Math.round(Math.min(2.0, Math.max(1.4, epubLineHeight)) * 20) / 20;
+    set({ epubLineHeight: clamped });
+    void dbSetPreference('epubLineHeight', clamped);
   },
 }));

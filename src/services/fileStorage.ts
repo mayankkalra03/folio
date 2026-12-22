@@ -16,16 +16,17 @@ export function getThumbnailsDirectory(): Directory {
   return ensureDirectory(new Directory(Paths.document, 'thumbnails'));
 }
 
-export async function copyPdfToStorage(
+export async function copyBookToStorage(
   source: File | string,
-  bookId: string
+  bookId: string,
+  extension: 'pdf' | 'epub' = 'pdf'
 ): Promise<{
   uri: string;
   size: number;
 }> {
   const booksDir = getBooksDirectory();
   const sourceFile = typeof source === 'string' ? new File(source) : source;
-  const destFile = new File(booksDir, `${bookId}.pdf`);
+  const destFile = new File(booksDir, `${bookId}.${extension}`);
 
   if (destFile.exists) {
     destFile.delete();
@@ -43,6 +44,24 @@ export async function copyPdfToStorage(
     uri: destFile.uri,
     size: destFile.size || 0,
   };
+}
+
+export async function saveThumbnailBytes(
+  bytes: Uint8Array,
+  bookId: string,
+  extension: 'jpg' | 'png' = 'jpg'
+): Promise<string | null> {
+  try {
+    const thumbsDir = getThumbnailsDirectory();
+    const destFile = new File(thumbsDir, `${bookId}.${extension}`);
+    if (destFile.exists) {
+      destFile.delete();
+    }
+    await destFile.write(bytes);
+    return destFile.uri;
+  } catch {
+    return null;
+  }
 }
 
 export async function computeFileHash(fileUri: string): Promise<string> {

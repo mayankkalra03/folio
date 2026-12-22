@@ -26,14 +26,25 @@ interface LibraryState {
 
   loadLibrary: () => Promise<void>;
   importPdfs: () => Promise<ImportResult | null>;
-  updateReadingProgress: (bookId: string, page: number, totalPages?: number) => Promise<void>;
+  updateReadingProgress: (
+    bookId: string,
+    page: number,
+    totalPages?: number,
+    location?: string | null,
+    explicitProgress?: number
+  ) => Promise<void>;
   updateBookDetails: (
     bookId: string,
     updates: { title?: string; author?: string | null; collectionId?: string | null }
   ) => Promise<void>;
   deleteBook: (bookId: string) => Promise<void>;
 
-  toggleBookmark: (bookId: string, page: number, label?: string | null) => Promise<boolean>;
+  toggleBookmark: (
+    bookId: string,
+    page: number,
+    label?: string | null,
+    location?: string | null
+  ) => Promise<boolean>;
   removeBookmark: (bookmarkId: string) => Promise<void>;
 
   createCollection: (name: string) => Promise<Collection>;
@@ -84,28 +95,38 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     }
   },
 
-  updateReadingProgress: async (bookId, page, totalPages) => {
+  updateReadingProgress: async (bookId, page, totalPages, location, explicitProgress) => {
     const existing = get().books.find((b) => b.id === bookId);
     if (!existing) return;
 
     const finalTotal = totalPages && totalPages > 0 ? totalPages : existing.pageCount;
     const now = Date.now();
     const progress =
-      finalTotal > 1
-        ? Math.min(1, Math.max(0, (page - 1) / (finalTotal - 1)))
-        : finalTotal === 1
-          ? 1
-          : 0;
+      explicitProgress !== undefined
+        ? Math.min(1, Math.max(0, explicitProgress))
+        : finalTotal > 1
+          ? Math.min(1, Math.max(0, (page - 1) / (finalTotal - 1)))
+          : finalTotal === 1
+            ? 1
+            : 0;
+    const nextLocation = location !== undefined ? location : existing.currentLocation;
 
     set((state) => ({
       books: state.books.map((b) =>
         b.id === bookId
-          ? { ...b, currentPage: page, pageCount: finalTotal, progress, lastOpenedAt: now }
+          ? {
+              ...b,
+              currentPage: page,
+              pageCount: finalTotal,
+              currentLocation: nextLocation,
+              progress,
+              lastOpenedAt: now,
+            }
           : b
       ),
     }));
 
-    await dbUpdateBookProgress(bookId, page, finalTotal, now);
+    await dbUpdateBookProgress(bookId, page, finalTotal, now, nextLocation, progress);
   },
 
   updateBookDetails: async (bookId, updates) => {
@@ -139,7 +160,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     }));
   },
 
-  toggleBookmark: async (bookId, page, label = null) => {
+  toggleBookmark: async (bookId, page, label = null, location = null) => {
     const existing = get().bookmarks.find((bm) => bm.bookId === bookId && bm.page === page);
     if (existing) {
       await dbDeleteBookmark(existing.id);
@@ -153,6 +174,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       id: generateId(),
       bookId,
       page,
+      location,
       label,
       createdAt: Date.now(),
     };
