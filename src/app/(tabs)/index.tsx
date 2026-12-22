@@ -158,51 +158,54 @@ export default function HomeScreen() {
                     author={featuredBook.author}
                     thumbnailPath={featuredBook.thumbnailPath}
                     isPasswordProtected={featuredBook.isPasswordProtected}
-                    width={118}
+                    width={128}
+                    height={186}
                   />
                 </Pressable>
 
                 <View style={styles.featuredMeta}>
-                  <Pressable
-                    onPress={() => router.push(`/book/${featuredBook.id}`)}
-                    style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
-                  >
-                    <Text
-                      numberOfLines={3}
-                      style={[typography.bookTitleLarge, { color: colors.text }]}
+                  <View>
+                    <Pressable
+                      onPress={() => router.push(`/book/${featuredBook.id}`)}
+                      style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
                     >
-                      {featuredBook.title}
-                    </Text>
-                    {featuredBook.author ? (
                       <Text
-                        numberOfLines={1}
-                        style={[
-                          typography.metadata,
-                          { color: colors.textSecondary, marginTop: 4 },
-                        ]}
+                        numberOfLines={2}
+                        style={[typography.bookTitleLarge, { color: colors.text }]}
                       >
-                        {featuredBook.author}
+                        {featuredBook.title}
                       </Text>
-                    ) : null}
-                  </Pressable>
+                      {featuredBook.author ? (
+                        <Text
+                          numberOfLines={1}
+                          style={[
+                            typography.metadata,
+                            { color: colors.textSecondary, marginTop: 3 },
+                          ]}
+                        >
+                          {featuredBook.author}
+                        </Text>
+                      ) : null}
+                    </Pressable>
 
-                  <View style={{ marginTop: 14 }}>
-                    <ReadingProgress
-                      progress={featuredBook.progress}
-                      currentPage={featuredBook.currentPage}
-                      pageCount={featuredBook.pageCount}
-                      showLabel
-                    />
-                    {featuredBook.lastOpenedAt ? (
-                      <Text
-                        style={[
-                          typography.caption,
-                          { color: colors.textMuted, marginTop: 6 },
-                        ]}
-                      >
-                        Last read {formatRelativeTime(featuredBook.lastOpenedAt)}
-                      </Text>
-                    ) : null}
+                    <View style={{ marginTop: 12 }}>
+                      <ReadingProgress
+                        progress={featuredBook.progress}
+                        currentPage={featuredBook.currentPage}
+                        pageCount={featuredBook.pageCount}
+                        showLabel
+                      />
+                      {featuredBook.lastOpenedAt ? (
+                        <Text
+                          style={[
+                            typography.caption,
+                            { color: colors.textMuted, marginTop: 4 },
+                          ]}
+                        >
+                          Last read {formatRelativeTime(featuredBook.lastOpenedAt).toLowerCase()}
+                        </Text>
+                      ) : null}
+                    </View>
                   </View>
 
                   <View style={styles.featuredActions}>
@@ -353,6 +356,7 @@ const styles = StyleSheet.create({
   section: {},
   featuredBlock: {
     flexDirection: 'row',
+    alignItems: 'stretch',
     gap: 18,
     paddingBottom: 28,
     borderBottomWidth: StyleSheet.hairlineWidth,
@@ -360,24 +364,23 @@ const styles = StyleSheet.create({
   featuredMeta: {
     flex: 1,
     justifyContent: 'space-between',
+    minHeight: 186,
   },
   featuredActions: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 14,
-    marginTop: 16,
+    marginTop: 10,
   },
   primaryButton: {
     paddingHorizontal: 20,
-    paddingVertical: 10,
-    minHeight: 40,
+    height: 38,
     justifyContent: 'center',
     alignItems: 'center',
   },
   ghostButton: {
     paddingHorizontal: 8,
-    paddingVertical: 10,
-    minHeight: 40,
+    height: 38,
     justifyContent: 'center',
   },
   horizontalShelf: {
