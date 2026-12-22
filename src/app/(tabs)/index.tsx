@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -9,16 +9,32 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Plus, Search } from 'lucide-react-native';
+import { ArrowUpDown, Check, Plus, Search } from 'lucide-react-native';
 import { useTheme } from '@/theme';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { usePdfImport } from '@/hooks/usePdfImport';
 import { BookCover } from '@/components/BookCover';
-import { BookListItem } from '@/components/BookListItem';
+import { BookGrid } from '@/components/BookGrid';
+import { BottomSheet } from '@/components/BottomSheet';
 import { EmptyState } from '@/components/EmptyState';
 import { ReadingProgress } from '@/components/ReadingProgress';
-import { SectionHeader } from '@/components/SectionHeader';
 import { formatRelativeTime, getTimeGreeting } from '@/utils/format';
+
+type HomeSortOption = 'recent' | 'added' | 'title' | 'progress';
+type HomeFilterOption = 'all' | 'reading' | 'unread';
+
+const SORT_OPTIONS: { value: HomeSortOption; label: string }[] = [
+  { value: 'recent', label: 'Recently read' },
+  { value: 'added', label: 'Recently added' },
+  { value: 'title', label: 'Name (A–Z)' },
+  { value: 'progress', label: 'Reading progress' },
+];
+
+const FILTER_OPTIONS: { value: HomeFilterOption; label: string }[] = [
+  { value: 'all', label: 'All' },
+  { value: 'reading', label: 'In progress' },
+  { value: 'unread', label: 'Not started' },
+];
 
 export default function HomeScreen() {
   const router = useRouter();
@@ -28,7 +44,11 @@ export default function HomeScreen() {
   const isLoading = useLibraryStore((s) => s.isLoading);
   const { handleImport, isImporting } = usePdfImport();
 
-  const { featuredBook, recentlyOpened, recentlyAdded } = useMemo(() => {
+  const [sortBy, setSortBy] = useState<HomeSortOption>('recent');
+  const [filterBy, setFilterBy] = useState<HomeFilterOption>('all');
+  const [sortSheetOpen, setSortSheetOpen] = useState(false);
+
+  const { featuredBook, allBooks } = useMemo(() => {
     const opened = books
       .filter((b) => b.lastOpenedAt !== null)
       .sort((a, b) => (b.lastOpenedAt ?? 0) - (a.lastOpenedAt ?? 0));
@@ -36,17 +56,29 @@ export default function HomeScreen() {
     const added = [...books].sort((a, b) => b.addedAt - a.addedAt);
     const featured = opened[0] ?? added[0] ?? null;
 
-    const otherOpened = opened.filter((b) => b.id !== featured?.id).slice(0, 8);
-    const recentImports = added.filter((b) => b.id !== featured?.id).slice(0, 5);
+    const filtered = books.filter((b) => {
+      if (filterBy === 'reading') return b.progress > 0 && b.progress < 1;
+      if (filterBy === 'unread') return b.progress === 0;
+      return true;
+    });
+
+    const sorted = [...filtered].sort((a, b) => {
+      if (sortBy === 'title') return a.title.localeCompare(b.title);
+      if (sortBy === 'added') return b.addedAt - a.addedAt;
+      if (sortBy === 'progress') return b.progress - a.progress;
+      const aTime = a.lastOpenedAt ?? a.addedAt;
+      const bTime = b.lastOpenedAt ?? b.addedAt;
+      return bTime - aTime;
+    });
 
     return {
       featuredBook: featured,
-      recentlyOpened: otherOpened,
-      recentlyAdded: recentImports,
+      allBooks: sorted,
     };
-  }, [books]);
+  }, [books, sortBy, filterBy]);
 
   const greeting = getTimeGreeting();
+  const activeSortLabel = SORT_OPTIONS.find((o) => o.value === sortBy)?.label ?? 'Recent';
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
@@ -106,7 +138,7 @@ export default function HomeScreen() {
                 },
               ]}
               accessibilityRole="button"
-              accessibilityLabel="Import PDF"
+              accessibilityLabel="Add book"
             >
               {isImporting ? (
                 <ActivityIndicator size="small" color={colors.accent} />
@@ -126,7 +158,7 @@ export default function HomeScreen() {
           <View style={styles.emptyWrap}>
             <EmptyState
               title="A little world of books."
-              description="Add books from your device to begin your personal library. Everything stays privately on this device."
+              description="Add books from your device to begin your personal library. Everything stays privately on your device."
               actionLabel={isImporting ? 'Adding...' : 'Add a book'}
               onAction={() => void handleImport()}
             />
@@ -134,7 +166,7 @@ export default function HomeScreen() {
         ) : (
           <>
             {/* Continue Reading Feature */}
-            <View style={[styles.section, { marginTop: 28 }]}>
+            <View style={{ marginTop: 28 }}>
               <Text style={[typography.label, { color: colors.textMuted, marginBottom: 14 }]}>
                 {featuredBook.lastOpenedAt ? 'Continue reading' : 'Ready to read'}
               </Text>
@@ -193,7 +225,7 @@ export default function HomeScreen() {
                         progress={featuredBook.progress}
                         currentPage={featuredBook.currentPage}
                         pageCount={featuredBook.pageCount}
-                        unitLabel={featuredBook.format === 'epub' ? 'Chapter' : 'Page'}
+                        hidePageCounts={featuredBook.format === 'epub'}
                         showLabel
                       />
                       {featuredBook.lastOpenedAt ? (
@@ -248,80 +280,137 @@ export default function HomeScreen() {
               </View>
             </View>
 
-            {/* Recently Opened Shelf */}
-            {recentlyOpened.length > 0 ? (
-              <View style={[styles.section, { marginTop: 32 }]}>
-                <SectionHeader title="Recently opened" />
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={styles.horizontalShelf}
-                  style={{ marginHorizontal: -spacing.screenHorizontal }}
-                >
-                  {recentlyOpened.map((book) => (
-                    <Pressable
-                      key={book.id}
-                      onPress={() => router.push(`/reader/${book.id}`)}
-                      onLongPress={() => router.push(`/book/${book.id}`)}
-                      style={({ pressed }) => [
-                        styles.shelfItem,
-                        { opacity: pressed ? 0.78 : 1 },
-                      ]}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Open ${book.title}`}
-                    >
-                      <BookCover
-                        title={book.title}
-                        author={book.author}
-                        thumbnailPath={book.thumbnailPath}
-                        isPasswordProtected={book.isPasswordProtected}
-                        width={104}
-                      />
-                      <Text
-                        numberOfLines={2}
-                        style={[
-                          typography.bookTitleCompact,
-                          { color: colors.text, marginTop: 8, fontSize: 13, lineHeight: 17 },
-                        ]}
-                      >
-                        {book.title}
-                      </Text>
-                      {book.progress > 0 ? (
-                        <ReadingProgress
-                          progress={book.progress}
-                          compact
-                          style={{ marginTop: 6 }}
-                        />
-                      ) : null}
-                    </Pressable>
-                  ))}
-                </ScrollView>
-              </View>
-            ) : null}
+            {/* Single All Books Section with Sort/Filter */}
+            <View style={{ marginTop: 28 }}>
+              <View style={styles.shelfHeader}>
+                <Text style={[typography.sectionTitle, { color: colors.text }]}>
+                  Your books
+                </Text>
 
-            {/* Recently Imported */}
-            {recentlyAdded.length > 0 ? (
-              <View style={[styles.section, { marginTop: 32 }]}>
-                <SectionHeader
-                  title="Recently added"
-                  actionLabel="See all"
-                  onActionPress={() => router.push('/(tabs)/library')}
-                />
-                <View style={{ marginTop: 8 }}>
-                  {recentlyAdded.map((book, idx) => (
-                    <BookListItem
-                      key={book.id}
-                      book={book}
-                      onPress={(b) => router.push(`/book/${b.id}`)}
-                      showDivider={idx < recentlyAdded.length - 1}
-                    />
-                  ))}
-                </View>
+                <Pressable
+                  onPress={() => setSortSheetOpen(true)}
+                  style={({ pressed }) => [
+                    styles.sortButton,
+                    {
+                      backgroundColor: colors.surface,
+                      borderColor: filterBy !== 'all' ? colors.accent : colors.border,
+                      opacity: pressed ? 0.65 : 1,
+                    },
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityLabel="Filter and sort books"
+                >
+                  <ArrowUpDown
+                    size={14}
+                    color={filterBy !== 'all' ? colors.accent : colors.textSecondary}
+                    strokeWidth={iconStroke}
+                  />
+                  <Text
+                    style={[
+                      typography.caption,
+                      {
+                        color: filterBy !== 'all' ? colors.accent : colors.textSecondary,
+                      },
+                    ]}
+                  >
+                    {filterBy === 'all' ? activeSortLabel : `${activeSortLabel} · Filtered`}
+                  </Text>
+                </Pressable>
               </View>
-            ) : null}
+
+              <View style={{ marginTop: 18 }}>
+                {allBooks.length === 0 ? (
+                  <EmptyState
+                    title="No matching books"
+                    description="No books match this filter right now."
+                    actionLabel="Show all"
+                    onAction={() => setFilterBy('all')}
+                  />
+                ) : (
+                  <BookGrid
+                    books={allBooks}
+                    onPressBook={(b) => router.push(`/book/${b.id}`)}
+                  />
+                )}
+              </View>
+            </View>
           </>
         )}
       </ScrollView>
+
+      {/* Filter & Sort Sheet */}
+      <BottomSheet
+        visible={sortSheetOpen}
+        onClose={() => setSortSheetOpen(false)}
+        title="Filter & sort"
+      >
+        <Text style={[typography.label, { color: colors.textMuted, marginBottom: 10 }]}>
+          Show
+        </Text>
+        <View style={styles.filterPills}>
+          {FILTER_OPTIONS.map((opt) => {
+            const active = filterBy === opt.value;
+            return (
+              <Pressable
+                key={opt.value}
+                onPress={() => setFilterBy(opt.value)}
+                style={[
+                  styles.chip,
+                  {
+                    backgroundColor: active ? colors.accentSubtle : 'transparent',
+                    borderColor: active ? colors.accent : colors.border,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    typography.metadataMedium,
+                    { color: active ? colors.accent : colors.textSecondary },
+                  ]}
+                >
+                  {opt.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        <Text style={[typography.label, { color: colors.textMuted, marginTop: 22, marginBottom: 6 }]}>
+          Sort by
+        </Text>
+        {SORT_OPTIONS.map((option, idx) => {
+          const selected = sortBy === option.value;
+          return (
+            <Pressable
+              key={option.value}
+              onPress={() => {
+                setSortBy(option.value);
+                setSortSheetOpen(false);
+              }}
+              style={({ pressed }) => [
+                styles.sheetRow,
+                idx < SORT_OPTIONS.length - 1 && {
+                  borderBottomWidth: StyleSheet.hairlineWidth,
+                  borderBottomColor: colors.border,
+                },
+                { opacity: pressed ? 0.65 : 1 },
+              ]}
+            >
+              <Text
+                style={[
+                  typography.body,
+                  { color: selected ? colors.accent : colors.text },
+                ]}
+              >
+                {option.label}
+              </Text>
+              {selected ? (
+                <Check size={iconSize.md} color={colors.accent} strokeWidth={2} />
+              ) : null}
+            </Pressable>
+          );
+        })}
+      </BottomSheet>
     </View>
   );
 }
@@ -354,7 +443,6 @@ const styles = StyleSheet.create({
   emptyWrap: {
     marginTop: 28,
   },
-  section: {},
   featuredBlock: {
     flexDirection: 'row',
     alignItems: 'stretch',
@@ -384,12 +472,36 @@ const styles = StyleSheet.create({
     height: 38,
     justifyContent: 'center',
   },
-  horizontalShelf: {
-    paddingHorizontal: 22,
-    paddingTop: 16,
-    gap: 16,
+  shelfHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
   },
-  shelfItem: {
-    width: 104,
+  sortButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  filterPills: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  chip: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  sheetRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 14,
   },
 });

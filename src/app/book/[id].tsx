@@ -120,12 +120,8 @@ export default function BookDetailsScreen() {
 
   const metaItems: string[] = [];
   metaItems.push(book.format.toUpperCase());
-  if (book.pageCount > 0) {
-    metaItems.push(
-      book.format === 'epub'
-        ? `${book.pageCount} ${book.pageCount === 1 ? 'chapter' : 'chapters'}`
-        : `${book.pageCount} pages`
-    );
+  if (book.format === 'pdf' && book.pageCount > 0) {
+    metaItems.push(`${book.pageCount} pages`);
   }
   if (book.fileSize > 0) metaItems.push(formatFileSize(book.fileSize));
   if (book.lastOpenedAt) metaItems.push(`Last read ${formatRelativeTime(book.lastOpenedAt).toLowerCase()}`);
@@ -258,7 +254,7 @@ export default function BookDetailsScreen() {
               progress={book.progress}
               currentPage={book.currentPage}
               pageCount={book.pageCount}
-              unitLabel={book.format === 'epub' ? 'Chapter' : 'Page'}
+              hidePageCounts={book.format === 'epub'}
               showLabel
             />
           </View>

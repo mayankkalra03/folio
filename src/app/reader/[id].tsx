@@ -345,10 +345,8 @@ export default function ReaderScreen() {
 
   const positionLabel = isEpub
     ? chapterTotalPages > 1
-      ? `${chapterTitles[currentPage] || `Chapter ${currentPage}`} · Page ${chapterPage} of ${chapterTotalPages}`
-      : totalPages > 0
-        ? `${chapterTitles[currentPage] || `Chapter ${currentPage}`} (${currentPage}/${totalPages})`
-        : `Chapter ${currentPage}`
+      ? `${chapterTitles[currentPage] || book.title} · Page ${chapterPage} of ${chapterTotalPages}`
+      : chapterTitles[currentPage] || book.title
     : totalPages > 0
       ? `${currentPage} of ${totalPages}`
       : `Page ${currentPage}`;

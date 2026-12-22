@@ -7,7 +7,7 @@ interface ReadingProgressProps {
   progress: number;
   currentPage?: number;
   pageCount?: number;
-  unitLabel?: 'Page' | 'Chapter';
+  hidePageCounts?: boolean;
   showLabel?: boolean;
   compact?: boolean;
   style?: ViewStyle;
@@ -17,7 +17,7 @@ export function ReadingProgress({
   progress,
   currentPage,
   pageCount,
-  unitLabel = 'Page',
+  hidePageCounts = false,
   showLabel = false,
   compact = false,
   style,
@@ -52,11 +52,15 @@ export function ReadingProgress({
       {showLabel ? (
         <View style={styles.labelRow}>
           <Text style={[typography.caption, { color: colors.textSecondary }]}>
-            {pageCount && pageCount > 0 && currentPage
-              ? `${unitLabel} ${currentPage} of ${pageCount}`
-              : formatProgressPercent(clamped)}
+            {!hidePageCounts && pageCount && pageCount > 0 && currentPage
+              ? `Page ${currentPage} of ${pageCount}`
+              : clamped >= 0.995
+                ? 'Finished'
+                : clamped <= 0
+                  ? 'Not started'
+                  : `${formatProgressPercent(clamped)} read`}
           </Text>
-          {pageCount && pageCount > 0 ? (
+          {!hidePageCounts && pageCount && pageCount > 0 ? (
             <Text style={[typography.caption, { color: colors.textMuted }]}>
               {formatProgressPercent(clamped)}
             </Text>

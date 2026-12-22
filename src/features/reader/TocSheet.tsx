@@ -79,9 +79,11 @@ export function TocSheet({
             >
               {item.title}
             </Text>
-            <Text style={[typography.caption, { color: colors.textMuted }]}>
-              {item.page}
-            </Text>
+            {unitLabel === 'page' ? (
+              <Text style={[typography.caption, { color: colors.textMuted }]}>
+                {item.page}
+              </Text>
+            ) : null}
           </Pressable>
           {item.children?.length ? renderTocItems(item.children, depth + 1) : null}
         </View>
@@ -91,46 +93,44 @@ export function TocSheet({
 
   return (
     <BottomSheet visible={visible} onClose={onClose} title="Contents & Bookmarks">
-      {/* Direct page jump */}
-      <View style={styles.jumpRow}>
-        <TextInput
-          value={pageInput}
-          onChangeText={setPageInput}
-          placeholder={
-            totalPages > 0
-              ? `Go to ${unitLabel} (1–${totalPages})`
-              : `Go to ${unitLabel}`
-          }
-          placeholderTextColor={colors.textMuted}
-          keyboardType="number-pad"
-          returnKeyType="go"
-          onSubmitEditing={handleJumpInput}
-          style={[
-            typography.body,
-            styles.jumpInput,
-            {
-              color: colors.text,
-              backgroundColor: colors.background,
-              borderColor: colors.border,
-              borderRadius: radius.input,
-            },
-          ]}
-        />
-        <Pressable
-          onPress={handleJumpInput}
-          disabled={!pageInput.trim()}
-          style={[
-            styles.jumpBtn,
-            {
-              backgroundColor: colors.accent,
-              borderRadius: radius.button,
-              opacity: pageInput.trim() ? 1 : 0.45,
-            },
-          ]}
-        >
-          <Text style={[typography.button, { color: '#FCFBF8' }]}>Go</Text>
-        </Pressable>
-      </View>
+      {/* Direct page jump (PDF only — EPUB uses Contents) */}
+      {unitLabel === 'page' ? (
+        <View style={styles.jumpRow}>
+          <TextInput
+            value={pageInput}
+            onChangeText={setPageInput}
+            placeholder={totalPages > 0 ? `Go to page (1–${totalPages})` : 'Go to page'}
+            placeholderTextColor={colors.textMuted}
+            keyboardType="number-pad"
+            returnKeyType="go"
+            onSubmitEditing={handleJumpInput}
+            style={[
+              typography.body,
+              styles.jumpInput,
+              {
+                color: colors.text,
+                backgroundColor: colors.background,
+                borderColor: colors.border,
+                borderRadius: radius.input,
+              },
+            ]}
+          />
+          <Pressable
+            onPress={handleJumpInput}
+            disabled={!pageInput.trim()}
+            style={[
+              styles.jumpBtn,
+              {
+                backgroundColor: colors.accent,
+                borderRadius: radius.button,
+                opacity: pageInput.trim() ? 1 : 0.45,
+              },
+            ]}
+          >
+            <Text style={[typography.button, { color: '#FCFBF8' }]}>Go</Text>
+          </Pressable>
+        </View>
+      ) : null}
 
       {/* Segmented switcher */}
       <View

@@ -24,12 +24,10 @@ export function BookListItem({
 
   const subtitleParts: string[] = [];
   if (book.author) subtitleParts.push(book.author);
-  if (book.pageCount > 0) {
-    subtitleParts.push(
-      book.format === 'epub'
-        ? `${book.pageCount} ${book.pageCount === 1 ? 'chapter' : 'chapters'}`
-        : `${book.pageCount} pages`
-    );
+  if (book.format === 'pdf' && book.pageCount > 0) {
+    subtitleParts.push(`${book.pageCount} pages`);
+  } else if (book.format === 'epub') {
+    subtitleParts.push('EPUB');
   }
   if (book.lastOpenedAt) subtitleParts.push(formatRelativeTime(book.lastOpenedAt));
 
