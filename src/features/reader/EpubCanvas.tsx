@@ -3,6 +3,7 @@ import React, {
   memo,
   useEffect,
   useImperativeHandle,
+  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -180,7 +181,9 @@ export const EpubCanvas = memo(
       }
     };
 
-    if (!html) {
+    const webViewSource = useMemo(() => (html ? { html } : null), [html]);
+
+    if (!webViewSource) {
       return (
         <View style={[styles.loading, { backgroundColor: colors.background }]}>
           <ActivityIndicator size="small" color={colors.accent} />
@@ -192,7 +195,7 @@ export const EpubCanvas = memo(
       <WebView
         key={`${activeChapter}`}
         originWhitelist={['*']}
-        source={{ html }}
+        source={webViewSource}
         style={[styles.webview, { backgroundColor: colors.background }]}
         containerStyle={{ backgroundColor: colors.background }}
         scrollEnabled={false}

@@ -9,6 +9,7 @@ import {
 } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import * as Updates from 'expo-updates';
 import {
   Download,
   HardDrive,
@@ -445,6 +446,7 @@ export default function SettingsScreen() {
           </Text>
           <Text style={[typography.caption, { color: colors.textMuted, marginTop: 12 }]}>
             Version 1.0.0
+            {Updates.updateId ? ` · Update ${Updates.updateId.slice(0, 7)}` : ''}
           </Text>
         </View>
       </ScrollView>
