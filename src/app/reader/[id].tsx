@@ -1,0 +1,524 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  GestureResponderEvent,
+  LayoutChangeEvent,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import * as Brightness from 'expo-brightness';
+import * as Haptics from 'expo-haptics';
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
+import {
+  ArrowLeft,
+  Bookmark as BookmarkIcon,
+  List,
+  MoreHorizontal,
+  SlidersHorizontal,
+} from 'lucide-react-native';
+import { useTheme } from '@/theme';
+import { useLibraryStore } from '@/store/useLibraryStore';
+import { usePreferencesStore } from '@/store/usePreferencesStore';
+import { TocItem } from '@/types';
+import { PdfCanvas, PdfCanvasHandle } from '@/features/reader/PdfCanvas';
+import { TocSheet } from '@/features/reader/TocSheet';
+import { ReaderSettingsSheet } from '@/features/reader/ReaderSettingsSheet';
+import { EmptyState } from '@/components/EmptyState';
+import { formatProgressPercent } from '@/utils/format';
+
+export default function ReaderScreen() {
+  const { id, page: pageParam } = useLocalSearchParams<{ id: string; page?: string }>();
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const { colors, isDark, typography, radius, iconSize, iconStroke } = useTheme();
+
+  const book = useLibraryStore((s) => s.books.find((b) => b.id === id));
+  const allBookmarks = useLibraryStore((s) => s.bookmarks);
+  const updateReadingProgress = useLibraryStore((s) => s.updateReadingProgress);
+  const toggleBookmark = useLibraryStore((s) => s.toggleBookmark);
+  const removeBookmark = useLibraryStore((s) => s.removeBookmark);
+
+  const readingMode = usePreferencesStore((s) => s.readingMode);
+  const fitPolicy = usePreferencesStore((s) => s.fitPolicy);
+  const savedBrightness = usePreferencesStore((s) => s.customBrightness);
+  const setSavedBrightness = usePreferencesStore((s) => s.setCustomBrightness);
+
+  const pdfRef = useRef<PdfCanvasHandle>(null);
+  const initialPage = useMemo(() => {
+    const fromParam = pageParam ? parseInt(pageParam, 10) : NaN;
+    if (!Number.isNaN(fromParam) && fromParam >= 1) return fromParam;
+    return book?.currentPage ?? 1;
+  }, [pageParam, book?.currentPage]);
+
+  const [currentPage, setCurrentPage] = useState(initialPage);
+  const [totalPages, setTotalPages] = useState(book?.pageCount ?? 0);
+  const [toc, setToc] = useState<TocItem[]>([]);
+  const [controlsVisible, setControlsVisible] = useState(true);
+  const [tocOpen, setTocOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [pdfError, setPdfError] = useState<string | null>(null);
+  const [needsPassword, setNeedsPassword] = useState(Boolean(book?.isPasswordProtected));
+  const [passwordInput, setPasswordInput] = useState('');
+  const [activePassword, setActivePassword] = useState<string | undefined>(undefined);
+  const [scrubberWidth, setScrubberWidth] = useState(1);
+
+  const chromeOpacity = useSharedValue(1);
+  const originalBrightnessRef = useRef<number | null>(null);
+
+  const bookBookmarks = useMemo(
+    () => allBookmarks.filter((bm) => bm.bookId === id).sort((a, b) => a.page - b.page),
+    [allBookmarks, id]
+  );
+
+  const isCurrentPageBookmarked = useMemo(
+    () => bookBookmarks.some((bm) => bm.page === currentPage),
+    [bookBookmarks, currentPage]
+  );
+
+  // Sync toolbar opacity animation
+  useEffect(() => {
+    chromeOpacity.value = withTiming(controlsVisible ? 1 : 0, { duration: 180 });
+  }, [controlsVisible, chromeOpacity]);
+
+  // Apply custom brightness while reading and restore on exit
+  useEffect(() => {
+    let mounted = true;
+    async function applyBrightness() {
+      try {
+        if (originalBrightnessRef.current === null) {
+          originalBrightnessRef.current = await Brightness.getBrightnessAsync();
+        }
+        if (!mounted) return;
+        if (savedBrightness !== null) {
+          await Brightness.setBrightnessAsync(savedBrightness);
+        } else if (originalBrightnessRef.current !== null) {
+          await Brightness.setBrightnessAsync(originalBrightnessRef.current);
+        }
+      } catch {
+        // Brightness control may be unavailable on simulator/web
+      }
+    }
+    void applyBrightness();
+    return () => {
+      mounted = false;
+    };
+  }, [savedBrightness]);
+
+  useEffect(() => {
+    return () => {
+      if (originalBrightnessRef.current !== null) {
+        void Brightness.setBrightnessAsync(originalBrightnessRef.current).catch(() => {});
+      }
+    };
+  }, []);
+
+  const topChromeStyle = useAnimatedStyle(() => ({
+    opacity: chromeOpacity.value,
+  }));
+
+  const bottomChromeStyle = useAnimatedStyle(() => ({
+    opacity: chromeOpacity.value,
+  }));
+
+  const handleLoadComplete = useCallback(
+    (numPages: number, extractedToc: TocItem[]) => {
+      setTotalPages(numPages);
+      setToc(extractedToc);
+      setPdfError(null);
+      setNeedsPassword(false);
+      if (book) {
+        void updateReadingProgress(book.id, initialPage, numPages);
+      }
+    },
+    [book, initialPage, updateReadingProgress]
+  );
+
+  const handlePageChanged = useCallback(
+    (page: number, numPages: number) => {
+      setCurrentPage(page);
+      if (numPages > 0) setTotalPages(numPages);
+      if (book) {
+        void updateReadingProgress(book.id, page, numPages);
+      }
+    },
+    [book, updateReadingProgress]
+  );
+
+  const handleJumpToPage = useCallback((page: number) => {
+    const clamped = totalPages > 0 ? Math.min(totalPages, Math.max(1, page)) : Math.max(1, page);
+    setCurrentPage(clamped);
+    pdfRef.current?.setPage(clamped);
+  }, [totalPages]);
+
+  const handleScrub = (event: GestureResponderEvent) => {
+    if (totalPages <= 1 || scrubberWidth <= 0) return;
+    const x = Math.max(0, Math.min(scrubberWidth, event.nativeEvent.locationX));
+    const ratio = x / scrubberWidth;
+    const targetPage = Math.max(1, Math.min(totalPages, Math.round(ratio * (totalPages - 1)) + 1));
+    handleJumpToPage(targetPage);
+  };
+
+  const handleToggleBookmark = async () => {
+    if (!book) return;
+    const added = await toggleBookmark(book.id, currentPage);
+    void Haptics.impactAsync(
+      added ? Haptics.ImpactFeedbackStyle.Light : Haptics.ImpactFeedbackStyle.Soft
+    );
+  };
+
+  const handlePasswordSubmit = () => {
+    if (!passwordInput) return;
+    setActivePassword(passwordInput);
+    setNeedsPassword(false);
+    setPdfError(null);
+  };
+
+  if (!book) {
+    return (
+      <View style={[styles.root, { backgroundColor: colors.background, paddingTop: insets.top + 24 }]}>
+        <EmptyState
+          title="Book unavailable"
+          description="This PDF could not be found in your library."
+          actionLabel="Go back"
+          onAction={() => router.back()}
+        />
+      </View>
+    );
+  }
+
+  const progress =
+    totalPages > 1 ? (currentPage - 1) / (totalPages - 1) : totalPages === 1 ? 1 : 0;
+
+  return (
+    <View style={[styles.root, { backgroundColor: colors.readerBackground }]}>
+      <StatusBar style={isDark ? 'light' : 'dark'} hidden={!controlsVisible} animated />
+
+      {/* Main Reading Area */}
+      {needsPassword ? (
+        <View style={[styles.centerState, { backgroundColor: colors.background }]}>
+          <Text style={[typography.sectionTitle, { color: colors.text, textAlign: 'center' }]}>
+            Password protected
+          </Text>
+          <Text
+            style={[
+              typography.body,
+              {
+                color: colors.textSecondary,
+                textAlign: 'center',
+                marginTop: 8,
+                marginBottom: 20,
+                maxWidth: 280,
+              },
+            ]}
+          >
+            Enter the password to unlock “{book.title}”.
+          </Text>
+          <TextInput
+            value={passwordInput}
+            onChangeText={setPasswordInput}
+            placeholder="Document password"
+            placeholderTextColor={colors.textMuted}
+            secureTextEntry
+            autoFocus
+            onSubmitEditing={handlePasswordSubmit}
+            style={[
+              typography.body,
+              styles.passwordInput,
+              {
+                color: colors.text,
+                backgroundColor: colors.surface,
+                borderColor: colors.border,
+                borderRadius: radius.input,
+              },
+            ]}
+          />
+          <Pressable
+            onPress={handlePasswordSubmit}
+            style={[
+              styles.unlockBtn,
+              { backgroundColor: colors.accent, borderRadius: radius.button },
+            ]}
+          >
+            <Text style={[typography.button, { color: '#FCFBF8' }]}>Unlock</Text>
+          </Pressable>
+        </View>
+      ) : pdfError ? (
+        <View style={[styles.centerState, { backgroundColor: colors.background }]}>
+          <EmptyState
+            title="Unable to open PDF"
+            description={pdfError}
+            actionLabel="Back to library"
+            onAction={() => router.back()}
+          />
+        </View>
+      ) : (
+        <PdfCanvas
+          ref={pdfRef}
+          filePath={book.filePath}
+          initialPage={initialPage}
+          readingMode={readingMode}
+          fitPolicy={fitPolicy}
+          password={activePassword}
+          onLoadComplete={handleLoadComplete}
+          onPageChanged={handlePageChanged}
+          onSingleTap={() => setControlsVisible((v) => !v)}
+          onError={(msg, isPasswordErr) => {
+            if (isPasswordErr) {
+              setNeedsPassword(true);
+            } else {
+              setPdfError(msg);
+            }
+          }}
+        />
+      )}
+
+      {/* Top Toolbar */}
+      <Animated.View
+        pointerEvents={controlsVisible ? 'auto' : 'none'}
+        style={[
+          styles.topBar,
+          topChromeStyle,
+          {
+            backgroundColor: colors.readerChrome,
+            borderBottomColor: colors.border,
+            paddingTop: insets.top + 8,
+          },
+        ]}
+      >
+        <Pressable
+          onPress={() => router.back()}
+          hitSlop={12}
+          style={({ pressed }) => [styles.chromeBtn, { opacity: pressed ? 0.55 : 1 }]}
+          accessibilityRole="button"
+          accessibilityLabel="Close reader"
+        >
+          <ArrowLeft size={iconSize.xl} color={colors.text} strokeWidth={iconStroke} />
+        </Pressable>
+
+        <Text
+          numberOfLines={1}
+          style={[
+            typography.bookTitleCompact,
+            styles.topTitle,
+            { color: colors.text },
+          ]}
+        >
+          {book.title}
+        </Text>
+
+        <Pressable
+          onPress={() => router.push(`/book/${book.id}`)}
+          hitSlop={12}
+          style={({ pressed }) => [styles.chromeBtn, { opacity: pressed ? 0.55 : 1 }]}
+          accessibilityRole="button"
+          accessibilityLabel="Book details"
+        >
+          <MoreHorizontal size={iconSize.xl} color={colors.text} strokeWidth={iconStroke} />
+        </Pressable>
+      </Animated.View>
+
+      {/* Bottom Toolbar */}
+      <Animated.View
+        pointerEvents={controlsVisible ? 'auto' : 'none'}
+        style={[
+          styles.bottomBar,
+          bottomChromeStyle,
+          {
+            backgroundColor: colors.readerChrome,
+            borderTopColor: colors.border,
+            paddingBottom: Math.max(insets.bottom, 14),
+          },
+        ]}
+      >
+        {/* Interactive Page Progress Scrubber */}
+        <Pressable
+          onPress={handleScrub}
+          onLayout={(e: LayoutChangeEvent) => setScrubberWidth(e.nativeEvent.layout.width)}
+          style={styles.scrubberHitArea}
+          accessibilityRole="adjustable"
+          accessibilityLabel="Reading progress scrubber"
+        >
+          <View style={[styles.scrubberTrack, { backgroundColor: colors.border }]}>
+            <View
+              style={[
+                styles.scrubberFill,
+                {
+                  width: `${Math.round(Math.max(0, Math.min(1, progress)) * 100)}%`,
+                  backgroundColor: colors.accent,
+                },
+              ]}
+            />
+          </View>
+        </Pressable>
+
+        {/* Page counter & actions */}
+        <View style={styles.bottomControls}>
+          <Pressable
+            onPress={() => setTocOpen(true)}
+            hitSlop={8}
+            style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+          >
+            <Text style={[typography.metadataMedium, { color: colors.text }]}>
+              {totalPages > 0 ? `${currentPage} of ${totalPages}` : `Page ${currentPage}`}
+            </Text>
+            {totalPages > 0 ? (
+              <Text style={[typography.caption, { color: colors.textMuted }]}>
+                {formatProgressPercent(progress)}
+              </Text>
+            ) : null}
+          </Pressable>
+
+          <View style={styles.bottomActions}>
+            <Pressable
+              onPress={() => setTocOpen(true)}
+              hitSlop={10}
+              style={({ pressed }) => [styles.chromeBtn, { opacity: pressed ? 0.55 : 1 }]}
+              accessibilityRole="button"
+              accessibilityLabel="Table of contents and bookmarks"
+            >
+              <List size={iconSize.lg} color={colors.text} strokeWidth={iconStroke} />
+            </Pressable>
+
+            <Pressable
+              onPress={() => void handleToggleBookmark()}
+              hitSlop={10}
+              style={({ pressed }) => [styles.chromeBtn, { opacity: pressed ? 0.55 : 1 }]}
+              accessibilityRole="button"
+              accessibilityLabel={
+                isCurrentPageBookmarked ? 'Remove bookmark' : 'Bookmark this page'
+              }
+            >
+              <BookmarkIcon
+                size={iconSize.lg}
+                color={isCurrentPageBookmarked ? colors.accent : colors.text}
+                fill={isCurrentPageBookmarked ? colors.accent : 'transparent'}
+                strokeWidth={iconStroke}
+              />
+            </Pressable>
+
+            <Pressable
+              onPress={() => setSettingsOpen(true)}
+              hitSlop={10}
+              style={({ pressed }) => [styles.chromeBtn, { opacity: pressed ? 0.55 : 1 }]}
+              accessibilityRole="button"
+              accessibilityLabel="Reading settings"
+            >
+              <SlidersHorizontal size={iconSize.lg} color={colors.text} strokeWidth={iconStroke} />
+            </Pressable>
+          </View>
+        </View>
+      </Animated.View>
+
+      {/* Navigation (TOC + Bookmarks + Jump to page) Sheet */}
+      <TocSheet
+        visible={tocOpen}
+        onClose={() => setTocOpen(false)}
+        toc={toc}
+        bookmarks={bookBookmarks}
+        currentPage={currentPage}
+        totalPages={totalPages}
+        onSelectPage={handleJumpToPage}
+        onRemoveBookmark={(bmId) => void removeBookmark(bmId)}
+      />
+
+      {/* Reading Settings Sheet */}
+      <ReaderSettingsSheet
+        visible={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        brightness={savedBrightness}
+        onChangeBrightness={setSavedBrightness}
+      />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+  },
+  topBar: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingBottom: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    gap: 10,
+  },
+  topTitle: {
+    flex: 1,
+    textAlign: 'center',
+  },
+  bottomBar: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    paddingHorizontal: 20,
+    paddingTop: 10,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  scrubberHitArea: {
+    paddingVertical: 10,
+  },
+  scrubberTrack: {
+    height: 3,
+    borderRadius: 2,
+    overflow: 'hidden',
+  },
+  scrubberFill: {
+    height: '100%',
+    borderRadius: 2,
+  },
+  bottomControls: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 2,
+  },
+  bottomActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  chromeBtn: {
+    width: 40,
+    height: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  centerState: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 28,
+  },
+  passwordInput: {
+    width: '100%',
+    maxWidth: 280,
+    height: 46,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 14,
+    marginBottom: 14,
+  },
+  unlockBtn: {
+    width: '100%',
+    maxWidth: 280,
+    height: 46,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+});
