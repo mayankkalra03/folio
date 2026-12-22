@@ -119,7 +119,14 @@ export default function BookDetailsScreen() {
   };
 
   const metaItems: string[] = [];
-  if (book.pageCount > 0) metaItems.push(`${book.pageCount} pages`);
+  metaItems.push(book.format.toUpperCase());
+  if (book.pageCount > 0) {
+    metaItems.push(
+      book.format === 'epub'
+        ? `${book.pageCount} ${book.pageCount === 1 ? 'chapter' : 'chapters'}`
+        : `${book.pageCount} pages`
+    );
+  }
   if (book.fileSize > 0) metaItems.push(formatFileSize(book.fileSize));
   if (book.lastOpenedAt) metaItems.push(`Last read ${formatRelativeTime(book.lastOpenedAt).toLowerCase()}`);
 
@@ -251,6 +258,7 @@ export default function BookDetailsScreen() {
               progress={book.progress}
               currentPage={book.currentPage}
               pageCount={book.pageCount}
+              unitLabel={book.format === 'epub' ? 'Chapter' : 'Page'}
               showLabel
             />
           </View>
@@ -319,7 +327,11 @@ export default function BookDetailsScreen() {
                   onPress={() =>
                     router.push({
                       pathname: '/reader/[id]',
-                      params: { id: book.id, page: String(bm.page) },
+                      params: {
+                        id: book.id,
+                        page: String(bm.page),
+                        ...(bm.location ? { location: bm.location } : {}),
+                      },
                     })
                   }
                   style={({ pressed }) => [
@@ -335,10 +347,10 @@ export default function BookDetailsScreen() {
                   />
                   <View style={{ flex: 1 }}>
                     <Text style={[typography.bodyMedium, { color: colors.text }]}>
-                      {bm.label || `Page ${bm.page}`}
+                      {bm.label || `${book.format === 'epub' ? 'Chapter' : 'Page'} ${bm.page}`}
                     </Text>
                     <Text style={[typography.caption, { color: colors.textMuted }]}>
-                      Page {bm.page} · Saved {formatDateShort(bm.createdAt)}
+                      {book.format === 'epub' ? 'Chapter' : 'Page'} {bm.page} · Saved {formatDateShort(bm.createdAt)}
                     </Text>
                   </View>
                 </Pressable>

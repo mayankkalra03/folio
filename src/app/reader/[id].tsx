@@ -30,13 +30,19 @@ import { useLibraryStore } from '@/store/useLibraryStore';
 import { usePreferencesStore } from '@/store/usePreferencesStore';
 import { TocItem } from '@/types';
 import { PdfCanvas, PdfCanvasHandle } from '@/features/reader/PdfCanvas';
+import { EpubCanvas, EpubCanvasHandle } from '@/features/reader/EpubCanvas';
 import { TocSheet } from '@/features/reader/TocSheet';
 import { ReaderSettingsSheet } from '@/features/reader/ReaderSettingsSheet';
+import { EpubSettingsSheet } from '@/features/reader/EpubSettingsSheet';
 import { EmptyState } from '@/components/EmptyState';
 import { formatProgressPercent } from '@/utils/format';
 
 export default function ReaderScreen() {
-  const { id, page: pageParam } = useLocalSearchParams<{ id: string; page?: string }>();
+  const { id, page: pageParam, location: locationParam } = useLocalSearchParams<{
+    id: string;
+    page?: string;
+    location?: string;
+  }>();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { colors, isDark, typography, radius, iconSize, iconStroke } = useTheme();
@@ -51,11 +57,16 @@ export default function ReaderScreen() {
   const fitPolicy = usePreferencesStore((s) => s.fitPolicy);
   const savedBrightness = usePreferencesStore((s) => s.customBrightness);
   const setSavedBrightness = usePreferencesStore((s) => s.setCustomBrightness);
+  const epubFontFamily = usePreferencesStore((s) => s.epubFontFamily);
+  const epubFontSize = usePreferencesStore((s) => s.epubFontSize);
+  const epubLineHeight = usePreferencesStore((s) => s.epubLineHeight);
 
+  const isEpub = book?.format === 'epub';
   const pdfRef = useRef<PdfCanvasHandle>(null);
+  const epubRef = useRef<EpubCanvasHandle>(null);
 
-  // Capture initial page ONCE on mount so updating book.currentPage during scrolling
-  // never feeds a new `page` prop back into <Pdf> (which causes native scroll snap glitches).
+  // Capture initial position ONCE on mount so progress updates during scrolling
+  // never feed a reactive prop back into the canvas.
   const initialPageRef = useRef<number | null>(null);
   if (initialPageRef.current === null) {
     const fromParam = pageParam ? parseInt(pageParam, 10) : NaN;
@@ -64,13 +75,23 @@ export default function ReaderScreen() {
   }
   const initialPage = initialPageRef.current;
 
+  const initialScrollRef = useRef<number | null>(null);
+  if (initialScrollRef.current === null) {
+    const raw = locationParam ?? (pageParam ? '0' : book?.currentLocation ?? '0');
+    const parsed = parseFloat(raw);
+    initialScrollRef.current = Number.isFinite(parsed) ? Math.max(0, Math.min(1, parsed)) : 0;
+  }
+  const initialScrollRatio = initialScrollRef.current;
+
   const [currentPage, setCurrentPage] = useState(initialPage);
+  const [currentScrollRatio, setCurrentScrollRatio] = useState(initialScrollRatio);
   const [totalPages, setTotalPages] = useState(book?.pageCount ?? 0);
   const [toc, setToc] = useState<TocItem[]>([]);
+  const [chapterTitles, setChapterTitles] = useState<Record<number, string>>({});
   const [controlsVisible, setControlsVisible] = useState(true);
   const [tocOpen, setTocOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [pdfError, setPdfError] = useState<string | null>(null);
+  const [readerError, setReaderError] = useState<string | null>(null);
   const [needsPassword, setNeedsPassword] = useState(Boolean(book?.isPasswordProtected));
   const [passwordInput, setPasswordInput] = useState('');
   const [activePassword, setActivePassword] = useState<string | undefined>(undefined);
@@ -78,7 +99,12 @@ export default function ReaderScreen() {
 
   const chromeOpacity = useSharedValue(1);
   const originalBrightnessRef = useRef<number | null>(null);
-  const pendingProgressRef = useRef<{ page: number; total: number } | null>(null);
+  const pendingProgressRef = useRef<{
+    page: number;
+    total: number;
+    location?: string | null;
+    progress?: number;
+  } | null>(null);
   const persistTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const flushProgress = useCallback(() => {
@@ -87,9 +113,9 @@ export default function ReaderScreen() {
       persistTimerRef.current = null;
     }
     if (book && pendingProgressRef.current) {
-      const { page, total } = pendingProgressRef.current;
+      const { page, total, location, progress } = pendingProgressRef.current;
       pendingProgressRef.current = null;
-      void updateReadingProgress(book.id, page, total);
+      void updateReadingProgress(book.id, page, total, location, progress);
     }
   }, [book, updateReadingProgress]);
 
@@ -109,7 +135,6 @@ export default function ReaderScreen() {
     [bookBookmarks, currentPage]
   );
 
-  // Sync toolbar opacity animation
   useEffect(() => {
     chromeOpacity.value = withTiming(controlsVisible ? 1 : 0, { duration: 180 });
   }, [controlsVisible, chromeOpacity]);
@@ -154,11 +179,25 @@ export default function ReaderScreen() {
     opacity: chromeOpacity.value,
   }));
 
-  const handleLoadComplete = useCallback(
+  const scheduleProgressSave = useCallback(
+    (page: number, total: number, location?: string | null, progress?: number) => {
+      if (!book) return;
+      pendingProgressRef.current = { page, total, location, progress };
+      if (persistTimerRef.current) {
+        clearTimeout(persistTimerRef.current);
+      }
+      persistTimerRef.current = setTimeout(() => {
+        flushProgress();
+      }, 400);
+    },
+    [book, flushProgress]
+  );
+
+  const handlePdfLoadComplete = useCallback(
     (numPages: number, extractedToc: TocItem[]) => {
       setTotalPages(numPages);
       setToc(extractedToc);
-      setPdfError(null);
+      setReaderError(null);
       setNeedsPassword(false);
       if (book) {
         void updateReadingProgress(book.id, initialPage, numPages);
@@ -167,28 +206,67 @@ export default function ReaderScreen() {
     [book, initialPage, updateReadingProgress]
   );
 
-  const handlePageChanged = useCallback(
+  const handlePdfPageChanged = useCallback(
     (page: number, numPages: number) => {
       setCurrentPage(page);
       if (numPages > 0) setTotalPages(numPages);
-      if (book) {
-        pendingProgressRef.current = { page, total: numPages };
-        if (persistTimerRef.current) {
-          clearTimeout(persistTimerRef.current);
-        }
-        persistTimerRef.current = setTimeout(() => {
-          flushProgress();
-        }, 400);
-      }
+      scheduleProgressSave(page, numPages);
     },
-    [book, flushProgress]
+    [scheduleProgressSave]
   );
 
-  const handleJumpToPage = useCallback((page: number) => {
-    const clamped = totalPages > 0 ? Math.min(totalPages, Math.max(1, page)) : Math.max(1, page);
-    setCurrentPage(clamped);
-    pdfRef.current?.setPage(clamped);
-  }, [totalPages]);
+  const handleEpubLoadComplete = useCallback(
+    (numChapters: number, extractedToc: TocItem[], titles: Record<number, string>) => {
+      setTotalPages(numChapters);
+      setToc(extractedToc);
+      setChapterTitles(titles);
+      setReaderError(null);
+      if (book) {
+        const overall =
+          numChapters > 0
+            ? Math.min(1, Math.max(0, (initialPage - 1 + initialScrollRatio) / numChapters))
+            : 0;
+        void updateReadingProgress(
+          book.id,
+          initialPage,
+          numChapters,
+          String(initialScrollRatio),
+          overall
+        );
+      }
+    },
+    [book, initialPage, initialScrollRatio, updateReadingProgress]
+  );
+
+  const handleEpubPositionChanged = useCallback(
+    (chapter: number, numChapters: number, scrollRatio: number) => {
+      setCurrentPage(chapter);
+      setCurrentScrollRatio(scrollRatio);
+      if (numChapters > 0) setTotalPages(numChapters);
+      const overall =
+        numChapters > 0
+          ? Math.min(1, Math.max(0, (chapter - 1 + scrollRatio) / numChapters))
+          : 0;
+      scheduleProgressSave(chapter, numChapters, scrollRatio.toFixed(3), overall);
+    },
+    [scheduleProgressSave]
+  );
+
+  const handleJumpToPage = useCallback(
+    (page: number, location?: string | null) => {
+      const clamped = totalPages > 0 ? Math.min(totalPages, Math.max(1, page)) : Math.max(1, page);
+      setCurrentPage(clamped);
+      if (isEpub) {
+        const ratio = location ? parseFloat(location) : 0;
+        const safeRatio = Number.isFinite(ratio) ? Math.max(0, Math.min(1, ratio)) : 0;
+        setCurrentScrollRatio(safeRatio);
+        epubRef.current?.setChapter(clamped, safeRatio);
+      } else {
+        pdfRef.current?.setPage(clamped);
+      }
+    },
+    [totalPages, isEpub]
+  );
 
   const handleScrub = (event: GestureResponderEvent) => {
     if (totalPages <= 1 || scrubberWidth <= 0) return;
@@ -200,7 +278,9 @@ export default function ReaderScreen() {
 
   const handleToggleBookmark = async () => {
     if (!book) return;
-    const added = await toggleBookmark(book.id, currentPage);
+    const label = isEpub ? chapterTitles[currentPage] ?? `Chapter ${currentPage}` : null;
+    const location = isEpub ? currentScrollRatio.toFixed(3) : null;
+    const added = await toggleBookmark(book.id, currentPage, label, location);
     void Haptics.impactAsync(
       added ? Haptics.ImpactFeedbackStyle.Light : Haptics.ImpactFeedbackStyle.Soft
     );
@@ -214,15 +294,19 @@ export default function ReaderScreen() {
     if (isPasswordErr) {
       setNeedsPassword(true);
     } else {
-      setPdfError(msg);
+      setReaderError(msg);
     }
+  }, []);
+
+  const handleEpubError = useCallback((msg: string) => {
+    setReaderError(msg);
   }, []);
 
   const handlePasswordSubmit = () => {
     if (!passwordInput) return;
     setActivePassword(passwordInput);
     setNeedsPassword(false);
-    setPdfError(null);
+    setReaderError(null);
   };
 
   if (!book) {
@@ -230,7 +314,7 @@ export default function ReaderScreen() {
       <View style={[styles.root, { backgroundColor: colors.background, paddingTop: insets.top + 24 }]}>
         <EmptyState
           title="Book unavailable"
-          description="This PDF could not be found in your library."
+          description="This book could not be found in your library."
           actionLabel="Go back"
           onAction={() => router.back()}
         />
@@ -238,11 +322,31 @@ export default function ReaderScreen() {
     );
   }
 
-  const progress =
-    totalPages > 1 ? (currentPage - 1) / (totalPages - 1) : totalPages === 1 ? 1 : 0;
+  const progress = isEpub
+    ? totalPages > 0
+      ? Math.min(1, Math.max(0, (currentPage - 1 + currentScrollRatio) / totalPages))
+      : 0
+    : totalPages > 1
+      ? (currentPage - 1) / (totalPages - 1)
+      : totalPages === 1
+        ? 1
+        : 0;
+
+  const positionLabel = isEpub
+    ? totalPages > 0
+      ? `Chapter ${currentPage} of ${totalPages}`
+      : `Chapter ${currentPage}`
+    : totalPages > 0
+      ? `${currentPage} of ${totalPages}`
+      : `Page ${currentPage}`;
 
   return (
-    <View style={[styles.root, { backgroundColor: colors.readerBackground }]}>
+    <View
+      style={[
+        styles.root,
+        { backgroundColor: isEpub ? colors.background : colors.readerBackground },
+      ]}
+    >
       <StatusBar style={isDark ? 'light' : 'dark'} hidden={!controlsVisible} animated />
 
       {/* Main Reading Area */}
@@ -294,15 +398,29 @@ export default function ReaderScreen() {
             <Text style={[typography.button, { color: '#FCFBF8' }]}>Unlock</Text>
           </Pressable>
         </View>
-      ) : pdfError ? (
+      ) : readerError ? (
         <View style={[styles.centerState, { backgroundColor: colors.background }]}>
           <EmptyState
-            title="Unable to open PDF"
-            description={pdfError}
+            title="Unable to open book"
+            description={readerError}
             actionLabel="Back to library"
             onAction={() => router.back()}
           />
         </View>
+      ) : isEpub ? (
+        <EpubCanvas
+          ref={epubRef}
+          filePath={book.filePath}
+          initialChapter={initialPage}
+          initialScrollRatio={initialScrollRatio}
+          fontFamily={epubFontFamily}
+          fontSize={epubFontSize}
+          lineHeight={epubLineHeight}
+          onLoadComplete={handleEpubLoadComplete}
+          onPositionChanged={handleEpubPositionChanged}
+          onSingleTap={handleSingleTap}
+          onError={handleEpubError}
+        />
       ) : (
         <PdfCanvas
           ref={pdfRef}
@@ -311,8 +429,8 @@ export default function ReaderScreen() {
           readingMode={readingMode}
           fitPolicy={fitPolicy}
           password={activePassword}
-          onLoadComplete={handleLoadComplete}
-          onPageChanged={handlePageChanged}
+          onLoadComplete={handlePdfLoadComplete}
+          onPageChanged={handlePdfPageChanged}
           onSingleTap={handleSingleTap}
           onError={handlePdfError}
         />
@@ -376,7 +494,7 @@ export default function ReaderScreen() {
           },
         ]}
       >
-        {/* Interactive Page Progress Scrubber */}
+        {/* Interactive Progress Scrubber */}
         <Pressable
           onPress={handleScrub}
           onLayout={(e: LayoutChangeEvent) => setScrubberWidth(e.nativeEvent.layout.width)}
@@ -397,19 +515,21 @@ export default function ReaderScreen() {
           </View>
         </Pressable>
 
-        {/* Page counter & actions */}
+        {/* Counter & actions */}
         <View style={styles.bottomControls}>
           <Pressable
             onPress={() => setTocOpen(true)}
             hitSlop={8}
-            style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+            style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1, flex: 1, marginRight: 12 })}
           >
-            <Text style={[typography.metadataMedium, { color: colors.text }]}>
-              {totalPages > 0 ? `${currentPage} of ${totalPages}` : `Page ${currentPage}`}
+            <Text numberOfLines={1} style={[typography.metadataMedium, { color: colors.text }]}>
+              {positionLabel}
             </Text>
             {totalPages > 0 ? (
-              <Text style={[typography.caption, { color: colors.textMuted }]}>
-                {formatProgressPercent(progress)}
+              <Text numberOfLines={1} style={[typography.caption, { color: colors.textMuted }]}>
+                {isEpub && chapterTitles[currentPage]
+                  ? `${formatProgressPercent(progress)} · ${chapterTitles[currentPage]}`
+                  : formatProgressPercent(progress)}
               </Text>
             ) : null}
           </Pressable>
@@ -431,7 +551,7 @@ export default function ReaderScreen() {
               style={({ pressed }) => [styles.chromeBtn, { opacity: pressed ? 0.55 : 1 }]}
               accessibilityRole="button"
               accessibilityLabel={
-                isCurrentPageBookmarked ? 'Remove bookmark' : 'Bookmark this page'
+                isCurrentPageBookmarked ? 'Remove bookmark' : 'Bookmark this place'
               }
             >
               <BookmarkIcon
@@ -455,7 +575,7 @@ export default function ReaderScreen() {
         </View>
       </Animated.View>
 
-      {/* Navigation (TOC + Bookmarks + Jump to page) Sheet */}
+      {/* Navigation (TOC + Bookmarks + Jump) Sheet */}
       <TocSheet
         visible={tocOpen}
         onClose={() => setTocOpen(false)}
@@ -463,17 +583,27 @@ export default function ReaderScreen() {
         bookmarks={bookBookmarks}
         currentPage={currentPage}
         totalPages={totalPages}
+        unitLabel={isEpub ? 'chapter' : 'page'}
         onSelectPage={handleJumpToPage}
         onRemoveBookmark={(bmId) => void removeBookmark(bmId)}
       />
 
       {/* Reading Settings Sheet */}
-      <ReaderSettingsSheet
-        visible={settingsOpen}
-        onClose={() => setSettingsOpen(false)}
-        brightness={savedBrightness}
-        onChangeBrightness={setSavedBrightness}
-      />
+      {isEpub ? (
+        <EpubSettingsSheet
+          visible={settingsOpen}
+          onClose={() => setSettingsOpen(false)}
+          brightness={savedBrightness}
+          onChangeBrightness={setSavedBrightness}
+        />
+      ) : (
+        <ReaderSettingsSheet
+          visible={settingsOpen}
+          onClose={() => setSettingsOpen(false)}
+          brightness={savedBrightness}
+          onChangeBrightness={setSavedBrightness}
+        />
+      )}
     </View>
   );
 }

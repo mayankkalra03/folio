@@ -193,6 +193,7 @@ export default function HomeScreen() {
                         progress={featuredBook.progress}
                         currentPage={featuredBook.currentPage}
                         pageCount={featuredBook.pageCount}
+                        unitLabel={featuredBook.format === 'epub' ? 'Chapter' : 'Page'}
                         showLabel
                       />
                       {featuredBook.lastOpenedAt ? (

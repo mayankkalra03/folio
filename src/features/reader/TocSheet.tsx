@@ -19,7 +19,8 @@ interface TocSheetProps {
   bookmarks: Bookmark[];
   currentPage: number;
   totalPages: number;
-  onSelectPage: (page: number) => void;
+  unitLabel?: 'page' | 'chapter';
+  onSelectPage: (page: number, location?: string | null) => void;
   onRemoveBookmark: (bookmarkId: string) => void;
 }
 
@@ -30,6 +31,7 @@ export function TocSheet({
   bookmarks,
   currentPage,
   totalPages,
+  unitLabel = 'page',
   onSelectPage,
   onRemoveBookmark,
 }: TocSheetProps) {
@@ -94,7 +96,11 @@ export function TocSheet({
         <TextInput
           value={pageInput}
           onChangeText={setPageInput}
-          placeholder={totalPages > 0 ? `Go to page (1–${totalPages})` : 'Go to page'}
+          placeholder={
+            totalPages > 0
+              ? `Go to ${unitLabel} (1–${totalPages})`
+              : `Go to ${unitLabel}`
+          }
           placeholderTextColor={colors.textMuted}
           keyboardType="number-pad"
           returnKeyType="go"
@@ -200,7 +206,7 @@ export function TocSheet({
             >
               <Pressable
                 onPress={() => {
-                  onSelectPage(bm.page);
+                  onSelectPage(bm.page, bm.location);
                   onClose();
                 }}
                 style={({ pressed }) => [
@@ -216,10 +222,10 @@ export function TocSheet({
                 />
                 <View style={{ flex: 1 }}>
                   <Text style={[typography.bodyMedium, { color: colors.text }]}>
-                    {bm.label || `Page ${bm.page}`}
+                    {bm.label || `${unitLabel === 'chapter' ? 'Chapter' : 'Page'} ${bm.page}`}
                   </Text>
                   <Text style={[typography.caption, { color: colors.textMuted }]}>
-                    Page {bm.page} · {formatDateShort(bm.createdAt)}
+                    {unitLabel === 'chapter' ? 'Chapter' : 'Page'} {bm.page} · {formatDateShort(bm.createdAt)}
                   </Text>
                 </View>
               </Pressable>
