@@ -73,6 +73,7 @@ export const EpubCanvas = memo(
 
     const [activeChapter, setActiveChapter] = useState(initialChapter);
     const [pendingScrollRatio, setPendingScrollRatio] = useState(initialScrollRatio);
+    const [renderedChapter, setRenderedChapter] = useState<number>(initialChapter);
     const [html, setHtml] = useState<string | null>(null);
     const [bookReady, setBookReady] = useState(false);
 
@@ -132,6 +133,7 @@ export const EpubCanvas = memo(
           bottomInset: lockedBottomInsetRef.current,
         });
         if (!cancelled) {
+          setRenderedChapter(activeChapter);
           setHtml(rendered);
         }
       }
@@ -181,7 +183,11 @@ export const EpubCanvas = memo(
       }
     };
 
-    const webViewSource = useMemo(() => (html ? { html } : null), [html]);
+    const webViewSource = useMemo(
+      () => (html ? { html } : null),
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+      [html, renderedChapter]
+    );
 
     if (!webViewSource) {
       return (
@@ -193,7 +199,6 @@ export const EpubCanvas = memo(
 
     return (
       <WebView
-        key={`${activeChapter}`}
         originWhitelist={['*']}
         source={webViewSource}
         style={[styles.webview, { backgroundColor: colors.background }]}
