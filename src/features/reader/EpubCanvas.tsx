@@ -75,7 +75,7 @@ export const EpubCanvas = memo(
 
     const [activeChapter, setActiveChapter] = useState(initialChapter);
     const [pendingScrollRatio, setPendingScrollRatio] = useState(initialScrollRatio);
-    const [pendingAnchor, setPendingAnchor] = useState<string | null>(null);
+    const pendingAnchorRef = useRef<string | null>(null);
     const [renderedChapter, setRenderedChapter] = useState<number>(initialChapter);
     const [html, setHtml] = useState<string | null>(null);
     const [bookReady, setBookReady] = useState(false);
@@ -92,8 +92,8 @@ export const EpubCanvas = memo(
           return;
         }
         currentScrollRef.current = scrollRatio;
+        pendingAnchorRef.current = anchor ?? null;
         setPendingScrollRatio(scrollRatio);
-        setPendingAnchor(anchor ?? null);
         setActiveChapter(clamped);
         onPositionChanged(clamped, total, scrollRatio);
       },
@@ -153,7 +153,9 @@ export const EpubCanvas = memo(
         if (!book) return;
 
         const targetScroll = currentScrollRef.current || pendingScrollRatio;
-        const anchorKey = pendingAnchor ?? '';
+        const anchorToUse = pendingAnchorRef.current;
+        pendingAnchorRef.current = null;
+        const anchorKey = anchorToUse ?? '';
         const cacheKey = `${activeChapter}|${targetScroll.toFixed(2)}|${anchorKey}|${styleKey}`;
         let rendered = chapterCacheRef.current.get(cacheKey);
 
@@ -161,9 +163,9 @@ export const EpubCanvas = memo(
           rendered = await renderEpubChapterHtml(
             book,
             activeChapter,
-            makeOptions(targetScroll, pendingAnchor)
+            makeOptions(targetScroll, anchorToUse)
           );
-          if (!pendingAnchor) {
+          if (!anchorToUse) {
             chapterCacheRef.current.set(cacheKey, rendered);
           }
         }
@@ -171,7 +173,6 @@ export const EpubCanvas = memo(
         if (cancelled) return;
         setRenderedChapter(activeChapter);
         setHtml(rendered);
-        if (pendingAnchor) setPendingAnchor(null);
 
         // Prefetch next chapter (at start: 0) and previous chapter (at end: 1) in background
         const neighbors: { ch: number; scroll: number }[] = [];
@@ -206,7 +207,6 @@ export const EpubCanvas = memo(
       bookReady,
       activeChapter,
       pendingScrollRatio,
-      pendingAnchor,
       colors.background,
       colors.text,
       colors.textMuted,
@@ -235,8 +235,8 @@ export const EpubCanvas = memo(
           const clamped = Math.max(1, Math.min(total, msg.chapter));
           const targetRatio = msg.scrollRatio ?? 0;
           currentScrollRef.current = targetRatio;
+          pendingAnchorRef.current = msg.anchor ?? null;
           setPendingScrollRatio(targetRatio);
-          setPendingAnchor(msg.anchor ?? null);
           setActiveChapter(clamped);
           onPositionChanged(clamped, total, targetRatio);
         }

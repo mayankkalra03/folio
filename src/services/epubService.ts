@@ -15,6 +15,7 @@ export interface ExtractedEpubMetadata {
 export interface EpubSpineItem {
   id: string;
   href: string; // normalized zip path
+  htmlSlice?: string; // pre-sliced body HTML when a bundled spine file is split by TOC anchors
 }
 
 export interface LoadedEpub {
@@ -275,26 +276,25 @@ export async function extractEpubMetadata(
     }
   }
 
+  const { spine: splitSpine } = await buildSplitSpineAndToc(zip, opf);
+
   return {
     title: opf.title && opf.title.length > 0 ? opf.title : fallbackTitle,
     author: opf.author && opf.author.length > 0 ? opf.author : null,
-    chapterCount: opf.spine.length,
+    chapterCount: splitSpine.length,
     thumbnailPath,
     isDrmProtected: false,
   };
 }
 
-async function parseToc(
-  zip: JSZip,
-  opf: ParsedOpf
-): Promise<{ toc: TocItem[]; chapterTitles: Record<number, string> }> {
-  const spineMap = new Map<string, number>();
-  opf.spine.forEach((item, idx) => {
-    spineMap.set(item.href.toLowerCase(), idx + 1);
-  });
+interface RawTocEntry {
+  title: string;
+  href: string; // lowercase normalized zip path
+  anchor?: string;
+}
 
-  const toc: TocItem[] = [];
-  const chapterTitles: Record<number, string> = {};
+async function extractRawTocEntries(zip: JSZip, opf: ParsedOpf): Promise<RawTocEntry[]> {
+  const entries: RawTocEntry[] = [];
 
   // Prefer EPUB 3 nav.xhtml
   if (opf.navHref) {
@@ -311,18 +311,16 @@ async function parseToc(
         const hashIdx = rawHref.indexOf('#');
         const anchor = hashIdx !== -1 ? decodeURIComponent(rawHref.slice(hashIdx + 1)) : undefined;
         const resolved = resolveZipPath(navDir, rawHref).toLowerCase();
-        const page = spineMap.get(resolved);
         const label = decodeXmlEntities(m[2].replace(/<[^>]+>/g, ''));
-        if (page && label) {
-          toc.push({ title: label, page, ...(anchor ? { anchor } : {}) });
-          if (!chapterTitles[page]) chapterTitles[page] = label;
+        if (resolved && label) {
+          entries.push({ title: label, href: resolved, anchor });
         }
       }
     }
   }
 
   // Fallback to EPUB 2 toc.ncx
-  if (toc.length === 0 && opf.ncxHref) {
+  if (entries.length === 0 && opf.ncxHref) {
     const ncxFile = findZipFile(zip, opf.ncxHref);
     if (ncxFile) {
       const ncxXml = await ncxFile.async('text');
@@ -336,16 +334,138 @@ async function parseToc(
         const hashIdx = rawSrc.indexOf('#');
         const anchor = hashIdx !== -1 ? decodeURIComponent(rawSrc.slice(hashIdx + 1)) : undefined;
         const resolved = resolveZipPath(ncxDir, rawSrc).toLowerCase();
-        const page = spineMap.get(resolved);
-        if (page && label) {
-          toc.push({ title: label, page, ...(anchor ? { anchor } : {}) });
-          if (!chapterTitles[page]) chapterTitles[page] = label;
+        if (resolved && label) {
+          entries.push({ title: label, href: resolved, anchor });
         }
       }
     }
   }
 
-  return { toc, chapterTitles };
+  return entries;
+}
+
+function findAnchorSplitOffset(bodyHtml: string, anchorId: string): number {
+  const escaped = anchorId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const attrRegex = new RegExp(`(?:id|name)\\s*=\\s*["']${escaped}["']`, 'i');
+  const match = attrRegex.exec(bodyHtml);
+  if (!match) return -1;
+  // Walk backward to the opening '<' of the tag carrying this id/name
+  const tagStart = bodyHtml.lastIndexOf('<', match.index);
+  return tagStart >= 0 ? tagStart : match.index;
+}
+
+async function buildSplitSpineAndToc(
+  zip: JSZip,
+  opf: ParsedOpf
+): Promise<{
+  spine: EpubSpineItem[];
+  toc: TocItem[];
+  chapterTitles: Record<number, string>;
+}> {
+  const rawToc = await extractRawTocEntries(zip, opf);
+
+  // Group TOC anchors by spine href
+  const anchorsByHref = new Map<string, RawTocEntry[]>();
+  for (const entry of rawToc) {
+    const list = anchorsByHref.get(entry.href) ?? [];
+    list.push(entry);
+    anchorsByHref.set(entry.href, list);
+  }
+
+  const expandedSpine: EpubSpineItem[] = [];
+  // Map (href, anchor?) -> 1-based expanded chapter index
+  const exactLookup = new Map<string, number>();
+  const hrefFallback = new Map<string, number>();
+
+  for (const item of opf.spine) {
+    const hrefLower = item.href.toLowerCase();
+    const tocEntries = anchorsByHref.get(hrefLower) ?? [];
+    const distinctAnchored = tocEntries.filter((e) => Boolean(e.anchor));
+
+    if (distinctAnchored.length >= 2) {
+      const file = findZipFile(zip, item.href);
+      const rawHtml = file ? await file.async('text') : '';
+      const bodyMatch = rawHtml.match(/<body\b[^>]*>([\s\S]*?)<\/body>/i);
+      const bodyHtml = bodyMatch?.[1] ?? rawHtml;
+
+      // Locate unique split offsets in document order
+      const cuts: { offset: number; anchor: string; title: string }[] = [];
+      const seenOffsets = new Set<number>();
+      for (const e of distinctAnchored) {
+        const off = findAnchorSplitOffset(bodyHtml, e.anchor!);
+        if (off >= 0 && !seenOffsets.has(off)) {
+          seenOffsets.add(off);
+          cuts.push({ offset: off, anchor: e.anchor!, title: e.title });
+        }
+      }
+      cuts.sort((a, b) => a.offset - b.offset);
+
+      if (cuts.length >= 2) {
+        // Optional preamble before first anchor if it has meaningful visible text
+        const preamble = bodyHtml.slice(0, cuts[0].offset).trim();
+        const preambleText = preamble.replace(/<[^>]+>/g, '').trim();
+        if (preambleText.length > 20 || /<img\b/i.test(preamble)) {
+          expandedSpine.push({
+            id: `${item.id}__pre`,
+            href: item.href,
+            htmlSlice: preamble,
+          });
+          if (!hrefFallback.has(hrefLower)) {
+            hrefFallback.set(hrefLower, expandedSpine.length);
+          }
+        }
+
+        for (let i = 0; i < cuts.length; i++) {
+          const start = cuts[i].offset;
+          const end = i + 1 < cuts.length ? cuts[i + 1].offset : bodyHtml.length;
+          const slice = bodyHtml.slice(start, end);
+          expandedSpine.push({
+            id: `${item.id}__${i}`,
+            href: item.href,
+            htmlSlice: slice,
+          });
+          const chapterNum = expandedSpine.length;
+          exactLookup.set(`${hrefLower}#${cuts[i].anchor.toLowerCase()}`, chapterNum);
+          if (!hrefFallback.has(hrefLower)) {
+            hrefFallback.set(hrefLower, chapterNum);
+          }
+        }
+        continue;
+      }
+    }
+
+    expandedSpine.push(item);
+    const chapterNum = expandedSpine.length;
+    if (!hrefFallback.has(hrefLower)) {
+      hrefFallback.set(hrefLower, chapterNum);
+    }
+    for (const e of tocEntries) {
+      if (e.anchor) {
+        exactLookup.set(`${hrefLower}#${e.anchor.toLowerCase()}`, chapterNum);
+      }
+    }
+  }
+
+  const toc: TocItem[] = [];
+  const chapterTitles: Record<number, string> = {};
+
+  for (const entry of rawToc) {
+    const key = entry.anchor ? `${entry.href}#${entry.anchor.toLowerCase()}` : '';
+    const page = (key ? exactLookup.get(key) : undefined) ?? hrefFallback.get(entry.href);
+    if (page) {
+      // Only attach anchor if multiple TOC entries still share this chapter
+      toc.push({
+        title: entry.title,
+        page,
+        ...(entry.anchor && !expandedSpine[page - 1]?.htmlSlice ? { anchor: entry.anchor } : {}),
+      });
+      if (!chapterTitles[page]) {
+        chapterTitles[page] = entry.title;
+      }
+    }
+  }
+
+  return { spine: expandedSpine, toc, chapterTitles };
 }
 
 export async function loadEpubBook(fileUri: string): Promise<LoadedEpub> {
@@ -353,12 +473,12 @@ export async function loadEpubBook(fileUri: string): Promise<LoadedEpub> {
   const bytes = await file.bytes();
   const zip = await JSZip.loadAsync(bytes);
   const opf = await parseOpf(zip);
-  const { toc, chapterTitles } = await parseToc(zip, opf);
+  const { spine, toc, chapterTitles } = await buildSplitSpineAndToc(zip, opf);
 
   return {
     zip,
     opfDir: opf.opfDir,
-    spine: opf.spine,
+    spine,
     toc,
     chapterTitles,
   };
@@ -399,13 +519,16 @@ export async function renderEpubChapterHtml(
     return `<!doctype html><html><body style="background:${options.backgroundColor};color:${options.textColor};font-family:Georgia,serif;padding:48px 24px;">Chapter unavailable.</body></html>`;
   }
 
-  const chapterFile = findZipFile(book.zip, spineItem.href);
-  const rawHtml = chapterFile ? await chapterFile.async('text') : '<p>Unable to load chapter.</p>';
+  let bodyContent: string;
+  if (spineItem.htmlSlice !== undefined) {
+    bodyContent = spineItem.htmlSlice.replace(/<script\b[\s\S]*?<\/script>/gi, '');
+  } else {
+    const chapterFile = findZipFile(book.zip, spineItem.href);
+    const rawHtml = chapterFile ? await chapterFile.async('text') : '<p>Unable to load chapter.</p>';
+    const bodyMatch = rawHtml.match(/<body\b[^>]*>([\s\S]*?)<\/body>/i);
+    bodyContent = (bodyMatch?.[1] ?? rawHtml).replace(/<script\b[\s\S]*?<\/script>/gi, '');
+  }
   const chapterDir = getDirName(spineItem.href);
-
-  // Extract body inner HTML and strip script tags
-  const bodyMatch = rawHtml.match(/<body\b[^>]*>([\s\S]*?)<\/body>/i);
-  let bodyContent = (bodyMatch?.[1] ?? rawHtml).replace(/<script\b[\s\S]*?<\/script>/gi, '');
 
   // Inline local images from the EPUB archive as base64 data URIs
   const imgMatches = [...bodyContent.matchAll(/(src|xlink:href)\s*=\s*["']([^"']+)["']/gi)];
