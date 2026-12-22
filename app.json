@@ -4,6 +4,12 @@
     "slug": "folio",
     "scheme": "folio",
     "version": "1.0.0",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/e7f86518-2a06-4d43-bf68-2e575f27633b"
+    },
     "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
