@@ -2,7 +2,7 @@
 
 *A little world of books.*
 
-Folio is a quiet, offline-first personal PDF book reader designed around warm paper tones, editorial typography, and personal ownership — with no accounts, no cloud lock-in, and no clutter.
+Folio is a quiet, offline-first personal PDF & EPUB book reader designed around warm paper tones, editorial typography, and personal ownership — with no accounts, no cloud lock-in, and no clutter.
 
 ---
 
@@ -24,8 +24,8 @@ Folio is a quiet, offline-first personal PDF book reader designed around warm pa
 
 ## Features
 
-- **Personal Library** — Cover-first grid and compact list views, cover thumbnails generated directly from your books, search, sorting, and custom collections.
-- **Immersive Reader** — Native PDF rendering with continuous vertical scrolling (`Scroll`) and horizontal paging (`Pages`), pinch and double-tap zoom, tap-to-hide toolbars, interactive progress scrubber, table of contents, direct page jump, bookmarks, password-protected PDF support, and in-reader brightness control.
+- **Personal Library** — Cover-first grid and compact list views for both PDF and EPUB books, real cover thumbnails extracted directly from your books, search, sorting, and custom collections.
+- **Immersive Reader** — Native PDF rendering (`Scroll` / `Pages`, pinch & double-tap zoom) and reflowable horizontal swipe-to-flip EPUB reading (typeface, text size, line spacing, and warm paper / dark theme styling), with tap-to-hide toolbars, interactive progress scrubber, table of contents, bookmarks, password-protected PDF support, and in-reader brightness control.
 - **Reading Continuity** — Automatic reading-position persistence, a restrained *Continue reading* home view, and recently opened / recently added shelves.
 - **Offline-First & Private** — Books are stored locally on your device with duplicate detection, on-device storage overview, and one-tap catalog & bookmark backup export.
 - **Adaptive Warm Themes** — Warm paper light mode, deep charcoal dark mode, and automatic system theme support.
