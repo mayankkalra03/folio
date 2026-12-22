@@ -19,7 +19,7 @@ import {
 } from '@/services/epubService';
 
 export interface EpubCanvasHandle {
-  setChapter: (chapterNumber: number, scrollRatio?: number) => void;
+  setChapter: (chapterNumber: number, scrollRatio?: number, anchor?: string | null) => void;
 }
 
 interface EpubCanvasProps {
@@ -64,6 +64,7 @@ export const EpubCanvas = memo(
     const { colors } = useTheme();
     const insets = useSafeAreaInsets();
 
+    const webViewRef = useRef<React.ComponentRef<typeof WebView>>(null);
     const loadedBookRef = useRef<LoadedEpub | null>(null);
     const chapterCacheRef = useRef<Map<string, string>>(new Map());
     const currentScrollRef = useRef<number>(initialScrollRatio);
@@ -74,16 +75,25 @@ export const EpubCanvas = memo(
 
     const [activeChapter, setActiveChapter] = useState(initialChapter);
     const [pendingScrollRatio, setPendingScrollRatio] = useState(initialScrollRatio);
+    const [pendingAnchor, setPendingAnchor] = useState<string | null>(null);
     const [renderedChapter, setRenderedChapter] = useState<number>(initialChapter);
     const [html, setHtml] = useState<string | null>(null);
     const [bookReady, setBookReady] = useState(false);
 
     useImperativeHandle(ref, () => ({
-      setChapter: (chapterNumber: number, scrollRatio = 0) => {
+      setChapter: (chapterNumber: number, scrollRatio = 0, anchor = null) => {
         const total = loadedBookRef.current?.spine.length ?? 1;
         const clamped = Math.max(1, Math.min(total, chapterNumber));
+        // If jumping to an anchor inside the already-loaded spine file, jump in-place instantly!
+        if (clamped === activeChapter && anchor && webViewRef.current) {
+          webViewRef.current.injectJavaScript(
+            `window.__folioJumpAnchor && window.__folioJumpAnchor(${JSON.stringify(anchor)}); true;`
+          );
+          return;
+        }
         currentScrollRef.current = scrollRatio;
         setPendingScrollRatio(scrollRatio);
+        setPendingAnchor(anchor ?? null);
         setActiveChapter(clamped);
         onPositionChanged(clamped, total, scrollRatio);
       },
@@ -123,7 +133,7 @@ export const EpubCanvas = memo(
       let cancelled = false;
 
       const styleKey = `${colors.background}|${colors.text}|${fontFamily}|${fontSize}|${lineHeight}`;
-      const makeOptions = (scrollRatio: number) => ({
+      const makeOptions = (scrollRatio: number, anchor?: string | null) => ({
         backgroundColor: colors.background,
         textColor: colors.text,
         mutedColor: colors.textMuted,
@@ -133,6 +143,7 @@ export const EpubCanvas = memo(
         fontSize,
         lineHeight,
         initialScrollRatio: scrollRatio,
+        initialAnchor: anchor ?? null,
         topInset: lockedTopInsetRef.current,
         bottomInset: lockedBottomInsetRef.current,
       });
@@ -142,17 +153,25 @@ export const EpubCanvas = memo(
         if (!book) return;
 
         const targetScroll = currentScrollRef.current || pendingScrollRatio;
-        const cacheKey = `${activeChapter}|${targetScroll.toFixed(2)}|${styleKey}`;
+        const anchorKey = pendingAnchor ?? '';
+        const cacheKey = `${activeChapter}|${targetScroll.toFixed(2)}|${anchorKey}|${styleKey}`;
         let rendered = chapterCacheRef.current.get(cacheKey);
 
         if (!rendered) {
-          rendered = await renderEpubChapterHtml(book, activeChapter, makeOptions(targetScroll));
-          chapterCacheRef.current.set(cacheKey, rendered);
+          rendered = await renderEpubChapterHtml(
+            book,
+            activeChapter,
+            makeOptions(targetScroll, pendingAnchor)
+          );
+          if (!pendingAnchor) {
+            chapterCacheRef.current.set(cacheKey, rendered);
+          }
         }
 
         if (cancelled) return;
         setRenderedChapter(activeChapter);
         setHtml(rendered);
+        if (pendingAnchor) setPendingAnchor(null);
 
         // Prefetch next chapter (at start: 0) and previous chapter (at end: 1) in background
         const neighbors: { ch: number; scroll: number }[] = [];
@@ -165,11 +184,10 @@ export const EpubCanvas = memo(
 
         for (const n of neighbors) {
           if (cancelled) break;
-          const nKey = `${n.ch}|${n.scroll.toFixed(2)}|${styleKey}`;
+          const nKey = `${n.ch}|${n.scroll.toFixed(2)}||${styleKey}`;
           if (!chapterCacheRef.current.has(nKey)) {
             const nHtml = await renderEpubChapterHtml(book, n.ch, makeOptions(n.scroll));
             if (!cancelled) {
-              // Keep cache bounded to ~12 chapters
               if (chapterCacheRef.current.size > 12) {
                 const oldest = chapterCacheRef.current.keys().next().value;
                 if (oldest) chapterCacheRef.current.delete(oldest);
@@ -188,6 +206,7 @@ export const EpubCanvas = memo(
       bookReady,
       activeChapter,
       pendingScrollRatio,
+      pendingAnchor,
       colors.background,
       colors.text,
       colors.textMuted,
@@ -203,7 +222,7 @@ export const EpubCanvas = memo(
         const msg = JSON.parse(event.nativeEvent.data) as
           | { type: 'tap' }
           | { type: 'page'; page: number; totalPages: number; ratio: number }
-          | { type: 'chapter'; chapter: number; scrollRatio?: number };
+          | { type: 'chapter'; chapter: number; scrollRatio?: number; anchor?: string };
 
         if (msg.type === 'tap') {
           onSingleTap();
@@ -217,6 +236,7 @@ export const EpubCanvas = memo(
           const targetRatio = msg.scrollRatio ?? 0;
           currentScrollRef.current = targetRatio;
           setPendingScrollRatio(targetRatio);
+          setPendingAnchor(msg.anchor ?? null);
           setActiveChapter(clamped);
           onPositionChanged(clamped, total, targetRatio);
         }
@@ -241,6 +261,7 @@ export const EpubCanvas = memo(
 
     return (
       <WebView
+        ref={webViewRef}
         originWhitelist={['*']}
         source={webViewSource}
         style={[styles.webview, { backgroundColor: colors.background }]}

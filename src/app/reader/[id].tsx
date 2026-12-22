@@ -264,14 +264,14 @@ export default function ReaderScreen() {
   );
 
   const handleJumpToPage = useCallback(
-    (page: number, location?: string | null) => {
+    (page: number, location?: string | null, anchor?: string | null) => {
       const clamped = totalPages > 0 ? Math.min(totalPages, Math.max(1, page)) : Math.max(1, page);
       setCurrentPage(clamped);
       if (isEpub) {
         const ratio = location ? parseFloat(location) : 0;
         const safeRatio = Number.isFinite(ratio) ? Math.max(0, Math.min(1, ratio)) : 0;
         setCurrentScrollRatio(safeRatio);
-        epubRef.current?.setChapter(clamped, safeRatio);
+        epubRef.current?.setChapter(clamped, safeRatio, anchor ?? null);
       } else {
         pdfRef.current?.setPage(clamped);
       }

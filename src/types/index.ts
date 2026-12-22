@@ -42,7 +42,8 @@ export interface Collection {
 
 export interface TocItem {
   title: string;
-  page: number; // 1-based page (PDF) or 1-based chapter (EPUB)
+  page: number; // 1-based page (PDF) or 1-based spine section (EPUB)
+  anchor?: string; // optional #fragment id inside an EPUB spine file
   children?: TocItem[];
 }
 

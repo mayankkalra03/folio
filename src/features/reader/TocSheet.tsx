@@ -20,7 +20,7 @@ interface TocSheetProps {
   currentPage: number;
   totalPages: number;
   unitLabel?: 'page' | 'chapter';
-  onSelectPage: (page: number, location?: string | null) => void;
+  onSelectPage: (page: number, location?: string | null, anchor?: string | null) => void;
   onRemoveBookmark: (bookmarkId: string) => void;
 }
 
@@ -57,7 +57,7 @@ export function TocSheet({
         <View key={`${depth}-${idx}-${item.title}`}>
           <Pressable
             onPress={() => {
-              onSelectPage(item.page);
+              onSelectPage(item.page, null, item.anchor ?? null);
               onClose();
             }}
             style={({ pressed }) => [
