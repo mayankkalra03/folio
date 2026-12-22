@@ -126,8 +126,8 @@ export default function HomeScreen() {
           <View style={styles.emptyWrap}>
             <EmptyState
               title="A little world of books."
-              description="Import PDFs from your device to begin your personal reading library. Everything stays offline on your device."
-              actionLabel={isImporting ? 'Importing...' : 'Import PDF'}
+              description="Add books from your device to begin your personal library. Everything stays privately on this device."
+              actionLabel={isImporting ? 'Adding...' : 'Add a book'}
               onAction={() => void handleImport()}
             />
           </View>

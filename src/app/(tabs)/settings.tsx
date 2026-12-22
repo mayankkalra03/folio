@@ -35,8 +35,8 @@ const THEME_OPTIONS: { value: ThemePreference; label: string }[] = [
 ];
 
 const READING_MODES: { value: ReadingMode; label: string }[] = [
-  { value: 'vertical', label: 'Vertical scroll' },
-  { value: 'horizontal', label: 'Horizontal pages' },
+  { value: 'vertical', label: 'Scroll' },
+  { value: 'horizontal', label: 'Pages' },
 ];
 
 export default function SettingsScreen() {
@@ -176,7 +176,7 @@ export default function SettingsScreen() {
           </Text>
 
           <Text style={[typography.metadata, { color: colors.textSecondary, marginBottom: 8 }]}>
-            Default page navigation
+            Reading flow
           </Text>
           <View
             style={[
@@ -223,7 +223,7 @@ export default function SettingsScreen() {
               { color: colors.textSecondary, marginTop: 18, marginBottom: 8 },
             ]}
           >
-            Default page fit
+            Page view
           </Text>
           <View
             style={[
@@ -237,7 +237,7 @@ export default function SettingsScreen() {
           >
             {[
               { value: 0 as const, label: 'Fit width' },
-              { value: 2 as const, label: 'Fit page' },
+              { value: 2 as const, label: 'Full page' },
             ].map((fit) => {
               const active = fitPolicy === fit.value;
               return (
@@ -270,11 +270,11 @@ export default function SettingsScreen() {
             <View style={styles.rowLeft}>
               <Sun size={iconSize.md} color={colors.textSecondary} strokeWidth={iconStroke} />
               <View>
-                <Text style={[typography.body, { color: colors.text }]}>Reader brightness</Text>
+                <Text style={[typography.body, { color: colors.text }]}>Screen brightness</Text>
                 <Text style={[typography.caption, { color: colors.textMuted }]}>
                   {customBrightness === null
-                    ? 'Following device brightness'
-                    : `Fixed at ${Math.round(customBrightness * 100)}% while reading`}
+                    ? 'Matches your device'
+                    : `Set to ${Math.round(customBrightness * 100)}% while reading`}
                 </Text>
               </View>
             </View>
@@ -312,7 +312,7 @@ export default function SettingsScreen() {
                   style={[styles.pillBtn, { borderColor: colors.border }]}
                 >
                   <Text style={[typography.caption, { color: colors.textSecondary }]}>
-                    Set custom
+                    Adjust
                   </Text>
                 </Pressable>
               )}
@@ -320,17 +320,17 @@ export default function SettingsScreen() {
           </View>
         </View>
 
-        {/* Storage & Library */}
+        {/* Library */}
         <View style={[styles.section, { borderTopColor: colors.border, borderTopWidth: StyleSheet.hairlineWidth }]}>
           <Text style={[typography.label, { color: colors.textMuted, marginBottom: 8 }]}>
-            Storage & Library
+            Library
           </Text>
 
           <View style={styles.row}>
             <View style={styles.rowLeft}>
               <HardDrive size={iconSize.md} color={colors.textSecondary} strokeWidth={iconStroke} />
               <View>
-                <Text style={[typography.body, { color: colors.text }]}>Local storage</Text>
+                <Text style={[typography.body, { color: colors.text }]}>On this device</Text>
                 <Text style={[typography.caption, { color: colors.textMuted }]}>
                   {books.length} {books.length === 1 ? 'book' : 'books'} · {bookmarks.length}{' '}
                   {bookmarks.length === 1 ? 'bookmark' : 'bookmarks'}
@@ -351,7 +351,7 @@ export default function SettingsScreen() {
           >
             <View style={styles.rowLeft}>
               <Library size={iconSize.md} color={colors.textSecondary} strokeWidth={iconStroke} />
-              <Text style={[typography.body, { color: colors.text }]}>Manage imported books</Text>
+              <Text style={[typography.body, { color: colors.text }]}>Browse your books</Text>
             </View>
           </Pressable>
 
@@ -366,10 +366,10 @@ export default function SettingsScreen() {
               <Download size={iconSize.md} color={colors.textSecondary} strokeWidth={iconStroke} />
               <View>
                 <Text style={[typography.body, { color: colors.text }]}>
-                  Export library index & bookmarks
+                  Export catalog & bookmarks
                 </Text>
                 <Text style={[typography.caption, { color: colors.textMuted }]}>
-                  Saves a local JSON backup file
+                  Save a backup copy of your reading list
                 </Text>
               </View>
             </View>
@@ -440,9 +440,8 @@ export default function SettingsScreen() {
               { color: colors.textMuted, marginTop: 12, lineHeight: 20 },
             ]}
           >
-            Folio is designed for quiet, offline reading. Your imported PDFs, reading positions,
-            collections, and bookmarks are stored solely on your device with no accounts, no
-            tracking, and no cloud sync required.
+            Made for quiet reading. Everything in your library stays on this device — private,
+            offline, and yours.
           </Text>
           <Text style={[typography.caption, { color: colors.textMuted, marginTop: 12 }]}>
             Version 1.0.0

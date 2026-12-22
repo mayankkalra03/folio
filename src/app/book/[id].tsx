@@ -102,8 +102,8 @@ export default function BookDetailsScreen() {
 
   const handleDelete = () => {
     Alert.alert(
-      'Remove from library',
-      `Remove "${book.title}" and delete its stored PDF from Folio?`,
+      'Remove from Folio',
+      `“${book.title}” and its bookmarks will be removed from your library.`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -121,7 +121,7 @@ export default function BookDetailsScreen() {
   const metaItems: string[] = [];
   if (book.pageCount > 0) metaItems.push(`${book.pageCount} pages`);
   if (book.fileSize > 0) metaItems.push(formatFileSize(book.fileSize));
-  if (book.lastOpenedAt) metaItems.push(`Opened ${formatRelativeTime(book.lastOpenedAt)}`);
+  if (book.lastOpenedAt) metaItems.push(`Last read ${formatRelativeTime(book.lastOpenedAt).toLowerCase()}`);
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
@@ -274,7 +274,7 @@ export default function BookDetailsScreen() {
           </Pressable>
 
           <View style={[styles.detailRow, { borderTopColor: colors.border }]}>
-            <Text style={[typography.metadata, { color: colors.textMuted }]}>File</Text>
+            <Text style={[typography.metadata, { color: colors.textMuted }]}>Document</Text>
             <Text
               numberOfLines={1}
               style={[typography.metadata, styles.detailValue, { color: colors.textSecondary }]}
@@ -284,7 +284,7 @@ export default function BookDetailsScreen() {
           </View>
 
           <View style={[styles.detailRow, { borderTopColor: colors.border }]}>
-            <Text style={[typography.metadata, { color: colors.textMuted }]}>Imported</Text>
+            <Text style={[typography.metadata, { color: colors.textMuted }]}>Added</Text>
             <Text style={[typography.metadata, { color: colors.textSecondary }]}>
               {formatDateShort(book.addedAt)}
             </Text>
@@ -299,7 +299,7 @@ export default function BookDetailsScreen() {
 
           {bookBookmarks.length === 0 ? (
             <Text style={[typography.metadata, { color: colors.textMuted }]}>
-              No bookmarks saved yet. Tap the bookmark icon while reading to mark a page.
+              No bookmarks yet. Mark any page while reading to return to it here.
             </Text>
           ) : (
             bookBookmarks.map((bm, idx) => (
@@ -360,7 +360,7 @@ export default function BookDetailsScreen() {
       <BottomSheet
         visible={collectionSheetOpen}
         onClose={() => setCollectionSheetOpen(false)}
-        title="Organize into collection"
+        title="Collection"
       >
         <Pressable
           onPress={async () => {

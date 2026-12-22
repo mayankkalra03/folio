@@ -37,7 +37,7 @@ export function ReaderSettingsSheet({
     <BottomSheet visible={visible} onClose={onClose} title="Reading settings">
       {/* Scroll direction */}
       <Text style={[typography.label, { color: colors.textMuted, marginBottom: 8 }]}>
-        Page navigation
+        Reading flow
       </Text>
       <View
         style={[
@@ -51,8 +51,8 @@ export function ReaderSettingsSheet({
       >
         {(
           [
-            { value: 'vertical', label: 'Vertical scroll' },
-            { value: 'horizontal', label: 'Horizontal pages' },
+            { value: 'vertical', label: 'Scroll' },
+            { value: 'horizontal', label: 'Pages' },
           ] as { value: ReadingMode; label: string }[]
         ).map((item) => {
           const active = readingMode === item.value;
@@ -83,7 +83,7 @@ export function ReaderSettingsSheet({
 
       {/* Page fit */}
       <Text style={[typography.label, { color: colors.textMuted, marginTop: 18, marginBottom: 8 }]}>
-        Page fit
+        Page view
       </Text>
       <View
         style={[
@@ -97,7 +97,7 @@ export function ReaderSettingsSheet({
       >
         {[
           { value: 0 as const, label: 'Fit width' },
-          { value: 2 as const, label: 'Fit page' },
+          { value: 2 as const, label: 'Full page' },
         ].map((item) => {
           const active = fitPolicy === item.value;
           return (

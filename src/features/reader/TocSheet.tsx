@@ -88,7 +88,7 @@ export function TocSheet({
   };
 
   return (
-    <BottomSheet visible={visible} onClose={onClose} title="Navigation">
+    <BottomSheet visible={visible} onClose={onClose} title="Contents & Bookmarks">
       {/* Direct page jump */}
       <View style={styles.jumpRow}>
         <TextInput
@@ -183,14 +183,14 @@ export function TocSheet({
         {activeTab === 'toc' ? (
           toc.length === 0 ? (
             <Text style={[typography.metadata, styles.emptyText, { color: colors.textMuted }]}>
-              This PDF does not include an embedded table of contents.
+              This book has no table of contents.
             </Text>
           ) : (
             renderTocItems(toc)
           )
         ) : bookmarks.length === 0 ? (
           <Text style={[typography.metadata, styles.emptyText, { color: colors.textMuted }]}>
-            No bookmarks yet. Tap the bookmark icon in the reader toolbar to save your place.
+            No bookmarks yet. Tap the bookmark ribbon while reading to mark your place.
           </Text>
         ) : (
           bookmarks.map((bm) => (

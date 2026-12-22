@@ -206,7 +206,7 @@ export default function LibraryScreen() {
               ) : (
                 <>
                   <Plus size={16} color="#FCFBF8" strokeWidth={2} />
-                  <Text style={[typography.button, { color: '#FCFBF8' }]}>Import</Text>
+                  <Text style={[typography.button, { color: '#FCFBF8' }]}>Add</Text>
                 </>
               )}
             </Pressable>
@@ -229,7 +229,7 @@ export default function LibraryScreen() {
             ref={searchInputRef}
             value={query}
             onChangeText={setQuery}
-            placeholder="Search by title or filename"
+            placeholder="Search your library"
             placeholderTextColor={colors.textMuted}
             style={[typography.body, styles.searchInput, { color: colors.text }]}
             returnKeyType="search"
@@ -334,8 +334,8 @@ export default function LibraryScreen() {
           ) : books.length === 0 ? (
             <EmptyState
               title="Your shelf is quiet"
-              description="Import PDF books from your device to build a personal library you own."
-              actionLabel="Import PDF"
+              description="Add books from your device to start your personal shelf."
+              actionLabel="Add books"
               onAction={() => void handleImport()}
             />
           ) : filteredBooks.length === 0 ? (

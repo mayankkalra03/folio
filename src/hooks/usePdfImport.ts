@@ -28,8 +28,8 @@ export function usePdfImport() {
     if (duplicates.length > 0) {
       messages.push(
         duplicates.length === 1
-          ? `"${duplicates[0]}" is already in your library.`
-          : `${duplicates.length} duplicate PDFs were skipped.`
+          ? `“${duplicates[0]}” is already in your library.`
+          : `${duplicates.length} books are already in your library.`
       );
     }
     if (errors.length > 0) {
@@ -39,7 +39,7 @@ export function usePdfImport() {
 
     if (duplicates.length > 0 || errors.length > 0) {
       Alert.alert(
-        imported.length > 0 ? 'Import Complete' : 'Unable to Import',
+        imported.length > 0 ? 'Library updated' : 'Couldn’t add book',
         messages.join('\n\n')
       );
     }
