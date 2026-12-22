@@ -89,7 +89,12 @@ export const EpubCanvas = memo(
       },
     }));
 
-    // Load EPUB archive once
+    const onLoadCompleteRef = useRef(onLoadComplete);
+    onLoadCompleteRef.current = onLoadComplete;
+    const onErrorRef = useRef(onError);
+    onErrorRef.current = onError;
+
+    // Load EPUB archive strictly once per filePath
     useEffect(() => {
       let cancelled = false;
       async function load() {
@@ -98,10 +103,10 @@ export const EpubCanvas = memo(
           if (cancelled) return;
           loadedBookRef.current = loaded;
           setBookReady(true);
-          onLoadComplete(loaded.spine.length, loaded.toc, loaded.chapterTitles);
+          onLoadCompleteRef.current(loaded.spine.length, loaded.toc, loaded.chapterTitles);
         } catch (err) {
           if (cancelled) return;
-          onError(
+          onErrorRef.current(
             err instanceof Error ? err.message : 'Unable to open this EPUB book.'
           );
         }
@@ -110,7 +115,7 @@ export const EpubCanvas = memo(
       return () => {
         cancelled = true;
       };
-    }, [filePath, onLoadComplete, onError]);
+    }, [filePath]);
 
     // Render active chapter (using pre-cached HTML when available) and prefetch neighbors
     useEffect(() => {

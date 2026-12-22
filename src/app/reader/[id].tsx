@@ -115,12 +115,12 @@ export default function ReaderScreen() {
       clearTimeout(persistTimerRef.current);
       persistTimerRef.current = null;
     }
-    if (book && pendingProgressRef.current) {
+    if (id && pendingProgressRef.current) {
       const { page, total, location, progress } = pendingProgressRef.current;
       pendingProgressRef.current = null;
-      void updateReadingProgress(book.id, page, total, location, progress);
+      void updateReadingProgress(id, page, total, location, progress);
     }
-  }, [book, updateReadingProgress]);
+  }, [id, updateReadingProgress]);
 
   useEffect(() => {
     return () => {
@@ -184,7 +184,7 @@ export default function ReaderScreen() {
 
   const scheduleProgressSave = useCallback(
     (page: number, total: number, location?: string | null, progress?: number) => {
-      if (!book) return;
+      if (!id) return;
       pendingProgressRef.current = { page, total, location, progress };
       if (persistTimerRef.current) {
         clearTimeout(persistTimerRef.current);
@@ -193,7 +193,7 @@ export default function ReaderScreen() {
         flushProgress();
       }, 400);
     },
-    [book, flushProgress]
+    [id, flushProgress]
   );
 
   const handlePdfLoadComplete = useCallback(
@@ -202,11 +202,11 @@ export default function ReaderScreen() {
       setToc(extractedToc);
       setReaderError(null);
       setNeedsPassword(false);
-      if (book) {
-        void updateReadingProgress(book.id, initialPage, numPages);
+      if (id) {
+        void updateReadingProgress(id, initialPage, numPages);
       }
     },
-    [book, initialPage, updateReadingProgress]
+    [id, initialPage, updateReadingProgress]
   );
 
   const handlePdfPageChanged = useCallback(
@@ -224,13 +224,13 @@ export default function ReaderScreen() {
       setToc(extractedToc);
       setChapterTitles(titles);
       setReaderError(null);
-      if (book) {
+      if (id) {
         const overall =
           numChapters > 0
             ? Math.min(1, Math.max(0, (initialPage - 1 + initialScrollRatio) / numChapters))
             : 0;
         void updateReadingProgress(
-          book.id,
+          id,
           initialPage,
           numChapters,
           String(initialScrollRatio),
@@ -238,7 +238,7 @@ export default function ReaderScreen() {
         );
       }
     },
-    [book, initialPage, initialScrollRatio, updateReadingProgress]
+    [id, initialPage, initialScrollRatio, updateReadingProgress]
   );
 
   const handleEpubPositionChanged = useCallback(
