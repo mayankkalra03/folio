@@ -13,14 +13,21 @@ import {
 } from '@/services/pdfMetadata';
 import { generateId } from '@/utils/format';
 
+function isMeaningfulFileName(name: string): boolean {
+  const trimmed = name.trim();
+  if (!trimmed || /^\d+$/.test(trimmed)) return false;
+  return trimmed.toLowerCase().endsWith('.pdf') || trimmed.length > 4;
+}
+
 function safeDecodeFileName(rawName: string | undefined): string {
   if (!rawName) return 'Untitled.pdf';
   try {
     const decoded = decodeURIComponent(rawName);
     const segments = decoded.split(/[/:]/);
-    return segments[segments.length - 1] || 'Untitled.pdf';
+    const candidate = segments[segments.length - 1] || '';
+    return isMeaningfulFileName(candidate) ? candidate : 'Untitled.pdf';
   } catch {
-    return rawName;
+    return isMeaningfulFileName(rawName) ? rawName : 'Untitled.pdf';
   }
 }
 
@@ -69,6 +76,10 @@ export async function pickAndImportPdfs(): Promise<ImportResult | null> {
       }
 
       const metadata = await extractPdfMetadata(copied.uri, fileName, copied.size);
+      const resolvedFileName =
+        fileName === 'Untitled.pdf' && metadata.title !== 'Untitled'
+          ? `${metadata.title}.pdf`
+          : fileName;
 
       if (!metadata.isPasswordProtected) {
         storedThumb = await generateBookThumbnail(copied.uri, bookId);
@@ -78,7 +89,7 @@ export async function pickAndImportPdfs(): Promise<ImportResult | null> {
         id: bookId,
         title: metadata.title,
         author: metadata.author,
-        fileName,
+        fileName: resolvedFileName,
         filePath: copied.uri,
         fileSize: copied.size,
         fileHash,

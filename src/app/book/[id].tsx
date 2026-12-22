@@ -273,15 +273,17 @@ export default function BookDetailsScreen() {
             </Text>
           </Pressable>
 
-          <View style={[styles.detailRow, { borderTopColor: colors.border }]}>
-            <Text style={[typography.metadata, { color: colors.textMuted }]}>Document</Text>
-            <Text
-              numberOfLines={1}
-              style={[typography.metadata, styles.detailValue, { color: colors.textSecondary }]}
-            >
-              {book.fileName}
-            </Text>
-          </View>
+          {book.fileName && !/^\d+$/.test(book.fileName.trim()) ? (
+            <View style={[styles.detailRow, { borderTopColor: colors.border }]}>
+              <Text style={[typography.metadata, { color: colors.textMuted }]}>Original file</Text>
+              <Text
+                numberOfLines={1}
+                style={[typography.metadata, styles.detailValue, { color: colors.textSecondary }]}
+              >
+                {book.fileName}
+              </Text>
+            </View>
+          ) : null}
 
           <View style={[styles.detailRow, { borderTopColor: colors.border }]}>
             <Text style={[typography.metadata, { color: colors.textMuted }]}>Added</Text>
