@@ -48,7 +48,7 @@ export function formatProgressPercent(progress: number): string {
 }
 
 export function cleanBookTitle(fileName: string): string {
-  const withoutExt = fileName.replace(/\.pdf$/i, '');
+  const withoutExt = fileName.replace(/\.(pdf|epub)$/i, '');
   const spaced = withoutExt.replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim();
   return spaced || 'Untitled Book';
 }
