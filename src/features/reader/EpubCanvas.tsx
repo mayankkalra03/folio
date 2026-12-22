@@ -65,6 +65,10 @@ export const EpubCanvas = memo(
 
     const loadedBookRef = useRef<LoadedEpub | null>(null);
     const currentScrollRef = useRef<number>(initialScrollRatio);
+    // Lock initial safe-area insets so toggling the StatusBar when tapping to reveal
+    // the menu never changes insets and never reloads the WebView HTML.
+    const lockedTopInsetRef = useRef<number>(Math.max(insets.top, 28) + 12);
+    const lockedBottomInsetRef = useRef<number>(Math.max(insets.bottom, 16) + 12);
 
     const [activeChapter, setActiveChapter] = useState(initialChapter);
     const [pendingScrollRatio, setPendingScrollRatio] = useState(initialScrollRatio);
@@ -123,8 +127,8 @@ export const EpubCanvas = memo(
           fontSize,
           lineHeight,
           initialScrollRatio: currentScrollRef.current || pendingScrollRatio,
-          topInset: insets.top + 16,
-          bottomInset: Math.max(insets.bottom, 16) + 12,
+          topInset: lockedTopInsetRef.current,
+          bottomInset: lockedBottomInsetRef.current,
         });
         if (!cancelled) {
           setHtml(rendered);
@@ -147,8 +151,6 @@ export const EpubCanvas = memo(
       fontFamily,
       fontSize,
       lineHeight,
-      insets.top,
-      insets.bottom,
     ]);
 
     const handleMessage = (event: WebViewMessageEvent) => {

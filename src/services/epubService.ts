@@ -510,6 +510,11 @@ export async function renderEpubChapterHtml(
     left: 0;
     right: 0;
     overflow: hidden;
+    opacity: 0;
+    transition: opacity 90ms ease-out;
+  }
+  #folio-viewport.ready {
+    opacity: 1;
   }
   #folio-track {
     height: 100%;
@@ -623,6 +628,11 @@ export async function renderEpubChapterHtml(
 
         applyTransform(false);
         reportPage();
+        if (!viewport.classList.contains('ready')) {
+          requestAnimationFrame(function() {
+            viewport.classList.add('ready');
+          });
+        }
       }
 
       function applyTransform(animated, extraDx) {
@@ -747,11 +757,11 @@ export async function renderEpubChapterHtml(
         }
       }, { passive: false });
 
-      window.addEventListener('DOMContentLoaded', function() {
-        setTimeout(function() { layoutPages(); }, 30);
-      });
+      // Layout immediately before first paint to prevent flashing page 1
+      layoutPages();
       window.addEventListener('load', function() {
-        setTimeout(function() { layoutPages(); }, 80);
+        var r = totalPages > 1 ? currentPage / (totalPages - 1) : initialRatio;
+        layoutPages(r);
       });
       window.addEventListener('resize', function() {
         var r = totalPages > 1 ? currentPage / (totalPages - 1) : 0;
