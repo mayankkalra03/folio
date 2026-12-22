@@ -472,15 +472,15 @@ export async function renderEpubChapterHtml(
         ? `Georgia, 'Times New Roman', serif`
         : `Georgia, 'Lora', 'Palatino Linotype', 'Book Antiqua', serif`;
 
-  const hasPrev = chapterNumber > 1;
-  const hasNext = chapterNumber < book.spine.length;
   const clampedScroll = Math.max(0, Math.min(1, options.initialScrollRatio || 0));
+  const padTop = Math.max(options.topInset, 28);
+  const padBottom = Math.max(options.bottomInset, 32);
 
   return `<!doctype html>
 <html>
 <head>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=2.0, user-scalable=yes" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
 <style>
   * {
     box-sizing: border-box;
@@ -489,6 +489,9 @@ export async function renderEpubChapterHtml(
   html, body {
     margin: 0;
     padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
     background-color: ${options.backgroundColor} !important;
     color: ${options.textColor} !important;
     font-family: ${fontStack};
@@ -496,13 +499,26 @@ export async function renderEpubChapterHtml(
     line-height: ${options.lineHeight};
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
-    word-wrap: break-word;
-    overflow-wrap: break-word;
+    user-select: none;
+    -webkit-user-select: none;
+    touch-action: none;
   }
-  body {
-    padding: ${Math.max(options.topInset + 28, 48)}px 24px ${Math.max(options.bottomInset + 40, 64)}px 24px;
-    max-width: 680px;
-    margin: 0 auto;
+  #folio-viewport {
+    position: fixed;
+    top: ${padTop}px;
+    bottom: ${padBottom}px;
+    left: 0;
+    right: 0;
+    overflow: hidden;
+  }
+  #folio-track {
+    height: 100%;
+    width: 100%;
+    padding: 0 24px;
+    column-fill: auto;
+    column-gap: 48px;
+    -webkit-column-gap: 48px;
+    will-change: transform;
   }
   p, div, span, li, blockquote, td, th, dd, dt {
     color: ${options.textColor} !important;
@@ -515,11 +531,19 @@ export async function renderEpubChapterHtml(
     font-family: Georgia, 'Lora', serif !important;
     font-weight: 500;
     line-height: 1.3 !important;
-    margin-top: 1.4em;
+    margin-top: 0.8em;
     margin-bottom: 0.6em;
+    break-after: avoid;
+    -webkit-column-break-after: avoid;
   }
   p {
-    margin: 0 0 0.9em 0;
+    margin: 0 0 0.55em 0;
+    text-align: left;
+    orphans: 2;
+    widows: 2;
+  }
+  p + p {
+    text-indent: 1.3em;
   }
   a {
     color: ${options.accentColor} !important;
@@ -528,111 +552,210 @@ export async function renderEpubChapterHtml(
   }
   img, svg {
     max-width: 100% !important;
+    max-height: 82vh !important;
+    width: auto !important;
     height: auto !important;
+    object-fit: contain;
     display: block;
-    margin: 1.2em auto;
+    margin: 0.8em auto;
     border-radius: 3px;
+    break-inside: avoid;
+    -webkit-column-break-inside: avoid;
   }
   blockquote {
-    margin: 1.2em 0;
-    padding-left: 16px;
+    margin: 1em 0;
+    padding-left: 14px;
     border-left: 2px solid ${options.borderColor};
     font-style: italic;
   }
   hr {
     border: none;
     border-top: 1px solid ${options.borderColor};
-    margin: 2em auto;
-    width: 40%;
-  }
-  .folio-chapter-nav {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 12px;
-    margin-top: 44px;
-    padding-top: 20px;
-    border-top: 1px solid ${options.borderColor};
-    font-family: -apple-system, BlinkMacSystemFont, 'Inter', sans-serif;
-    font-size: 14px;
-  }
-  .folio-nav-btn {
-    padding: 10px 16px;
-    border-radius: 8px;
-    border: 1px solid ${options.borderColor};
-    background: transparent;
-    color: ${options.textColor} !important;
-    font-size: 14px;
-    font-weight: 500;
-    text-decoration: none !important;
-  }
-  .folio-nav-btn.primary {
-    background: ${options.accentColor};
-    border-color: ${options.accentColor};
-    color: #FCFBF8 !important;
+    margin: 1.4em auto;
+    width: 36%;
   }
 </style>
 </head>
 <body>
-  <article id="folio-content">${bodyContent}</article>
-  <div class="folio-chapter-nav">
-    ${hasPrev ? `<a href="#" class="folio-nav-btn" data-folio-chapter="${chapterNumber - 1}">← Previous</a>` : '<span></span>'}
-    ${hasNext ? `<a href="#" class="folio-nav-btn primary" data-folio-chapter="${chapterNumber + 1}">Next chapter →</a>` : `<span style="color:${options.mutedColor};font-size:13px;">End of book</span>`}
+  <div id="folio-viewport">
+    <article id="folio-track">${bodyContent}</article>
   </div>
   <script>
     (function() {
+      var track = document.getElementById('folio-track');
+      var viewport = document.getElementById('folio-viewport');
+      var chapterNum = ${chapterNumber};
+      var totalChapters = ${book.spine.length};
       var initialRatio = ${clampedScroll};
-      var restored = false;
+      var pageWidth = window.innerWidth;
+      var currentPage = 0;
+      var totalPages = 1;
+      var initialized = false;
 
-      function restoreScroll() {
-        if (restored || initialRatio <= 0) return;
-        var maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
-        if (maxScroll > 0) {
-          window.scrollTo(0, Math.round(maxScroll * initialRatio));
-          restored = true;
+      function post(payload) {
+        if (window.ReactNativeWebView) {
+          window.ReactNativeWebView.postMessage(JSON.stringify(payload));
         }
       }
 
-      window.addEventListener('DOMContentLoaded', function() {
-        setTimeout(restoreScroll, 40);
-      });
-      window.addEventListener('load', function() {
-        setTimeout(restoreScroll, 80);
-      });
+      function layoutPages(preserveRatio) {
+        pageWidth = window.innerWidth || document.documentElement.clientWidth || 360;
+        var colW = Math.max(100, pageWidth - 48);
+        track.style.columnWidth = colW + 'px';
+        track.style.webkitColumnWidth = colW + 'px';
+        track.style.height = viewport.clientHeight + 'px';
 
-      var scrollTimer = null;
-      window.addEventListener('scroll', function() {
-        if (scrollTimer) clearTimeout(scrollTimer);
-        scrollTimer = setTimeout(function() {
-          var maxScroll = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
-          var ratio = Math.min(1, Math.max(0, window.scrollY / maxScroll));
-          window.ReactNativeWebView && window.ReactNativeWebView.postMessage(JSON.stringify({
-            type: 'scroll',
-            ratio: ratio
-          }));
-        }, 180);
+        var scrollW = track.scrollWidth;
+        totalPages = Math.max(1, Math.round((scrollW + 24) / pageWidth));
+
+        if (!initialized) {
+          if (initialRatio >= 0.999) {
+            currentPage = totalPages - 1;
+          } else {
+            currentPage = Math.min(totalPages - 1, Math.max(0, Math.round(initialRatio * (totalPages - 1))));
+          }
+          initialized = true;
+        } else if (typeof preserveRatio === 'number') {
+          currentPage = Math.min(totalPages - 1, Math.max(0, Math.round(preserveRatio * (totalPages - 1))));
+        } else {
+          currentPage = Math.min(totalPages - 1, Math.max(0, currentPage));
+        }
+
+        applyTransform(false);
+        reportPage();
+      }
+
+      function applyTransform(animated, extraDx) {
+        var dx = extraDx || 0;
+        track.style.transition = animated ? 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)' : 'none';
+        track.style.transform = 'translate3d(' + (-(currentPage * pageWidth) + dx) + 'px, 0, 0)';
+      }
+
+      function reportPage() {
+        var ratio = totalPages > 1 ? currentPage / (totalPages - 1) : 1;
+        post({
+          type: 'page',
+          page: currentPage + 1,
+          totalPages: totalPages,
+          ratio: ratio
+        });
+      }
+
+      function goNext() {
+        if (currentPage < totalPages - 1) {
+          currentPage += 1;
+          applyTransform(true);
+          reportPage();
+        } else if (chapterNum < totalChapters) {
+          post({ type: 'chapter', chapter: chapterNum + 1, scrollRatio: 0 });
+        } else {
+          applyTransform(true);
+        }
+      }
+
+      function goPrev() {
+        if (currentPage > 0) {
+          currentPage -= 1;
+          applyTransform(true);
+          reportPage();
+        } else if (chapterNum > 1) {
+          post({ type: 'chapter', chapter: chapterNum - 1, scrollRatio: 1 });
+        } else {
+          applyTransform(true);
+        }
+      }
+
+      var startX = 0;
+      var startY = 0;
+      var lastX = 0;
+      var startTime = 0;
+      var dragging = false;
+      var moved = false;
+
+      document.addEventListener('touchstart', function(e) {
+        if (!e.touches || e.touches.length !== 1) return;
+        startX = e.touches[0].clientX;
+        startY = e.touches[0].clientY;
+        lastX = startX;
+        startTime = Date.now();
+        dragging = true;
+        moved = false;
+        track.style.transition = 'none';
       }, { passive: true });
 
-      document.addEventListener('click', function(e) {
-        var target = e.target;
-        while (target && target !== document.body) {
-          if (target.tagName === 'A') {
-            var ch = target.getAttribute('data-folio-chapter');
-            if (ch) {
-              e.preventDefault();
-              window.ReactNativeWebView && window.ReactNativeWebView.postMessage(JSON.stringify({
-                type: 'chapter',
-                chapter: parseInt(ch, 10)
-              }));
+      document.addEventListener('touchmove', function(e) {
+        if (!dragging || !e.touches || e.touches.length !== 1) return;
+        var x = e.touches[0].clientX;
+        var y = e.touches[0].clientY;
+        var dx = x - startX;
+        var dy = y - startY;
+        lastX = x;
+        if (Math.abs(dx) > 8 || Math.abs(dy) > 8) {
+          moved = true;
+        }
+        if (Math.abs(dx) > Math.abs(dy)) {
+          // Slight resistance at book start/end
+          var resisted = dx;
+          if ((currentPage === 0 && chapterNum === 1 && dx > 0) ||
+              (currentPage === totalPages - 1 && chapterNum === totalChapters && dx < 0)) {
+            resisted = dx * 0.25;
+          }
+          applyTransform(false, resisted);
+        }
+      }, { passive: true });
+
+      document.addEventListener('touchend', function(e) {
+        if (!dragging) return;
+        dragging = false;
+        var dx = lastX - startX;
+        var elapsed = Math.max(1, Date.now() - startTime);
+        var velocity = Math.abs(dx) / elapsed;
+
+        if (!moved) {
+          // Check if user tapped a link first
+          var target = e.target;
+          while (target && target !== document.body) {
+            if (target.tagName === 'A') {
+              var ch = target.getAttribute('data-folio-chapter');
+              if (ch) {
+                e.preventDefault();
+                post({ type: 'chapter', chapter: parseInt(ch, 10), scrollRatio: 0 });
+                return;
+              }
               return;
             }
-            return;
+            target = target.parentElement;
           }
-          target = target.parentElement;
+
+          // Tap zones: left 25% = prev, right 25% = next, center 50% = toggle menu
+          if (startX < pageWidth * 0.25) {
+            goPrev();
+          } else if (startX > pageWidth * 0.75) {
+            goNext();
+          } else {
+            post({ type: 'tap' });
+          }
+          return;
         }
-        window.ReactNativeWebView && window.ReactNativeWebView.postMessage(JSON.stringify({
-          type: 'tap'
-        }));
+
+        if (dx < -45 || (dx < -18 && velocity > 0.35)) {
+          goNext();
+        } else if (dx > 45 || (dx > 18 && velocity > 0.35)) {
+          goPrev();
+        } else {
+          applyTransform(true);
+        }
+      }, { passive: false });
+
+      window.addEventListener('DOMContentLoaded', function() {
+        setTimeout(function() { layoutPages(); }, 30);
+      });
+      window.addEventListener('load', function() {
+        setTimeout(function() { layoutPages(); }, 80);
+      });
+      window.addEventListener('resize', function() {
+        var r = totalPages > 1 ? currentPage / (totalPages - 1) : 0;
+        layoutPages(r);
       });
     })();
   </script>

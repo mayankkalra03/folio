@@ -36,7 +36,9 @@ interface EpubCanvasProps {
   onPositionChanged: (
     chapter: number,
     totalChapters: number,
-    scrollRatio: number
+    scrollRatio: number,
+    chapterPage?: number,
+    chapterTotalPages?: number
   ) => void;
   onSingleTap: () => void;
   onError: (message: string) => void;
@@ -121,8 +123,8 @@ export const EpubCanvas = memo(
           fontSize,
           lineHeight,
           initialScrollRatio: currentScrollRef.current || pendingScrollRatio,
-          topInset: insets.top + 44,
-          bottomInset: insets.bottom + 72,
+          topInset: insets.top + 16,
+          bottomInset: Math.max(insets.bottom, 16) + 12,
         });
         if (!cancelled) {
           setHtml(rendered);
@@ -153,22 +155,23 @@ export const EpubCanvas = memo(
       try {
         const msg = JSON.parse(event.nativeEvent.data) as
           | { type: 'tap' }
-          | { type: 'scroll'; ratio: number }
-          | { type: 'chapter'; chapter: number };
+          | { type: 'page'; page: number; totalPages: number; ratio: number }
+          | { type: 'chapter'; chapter: number; scrollRatio?: number };
 
         if (msg.type === 'tap') {
           onSingleTap();
-        } else if (msg.type === 'scroll') {
+        } else if (msg.type === 'page') {
           const total = loadedBookRef.current?.spine.length ?? 1;
           currentScrollRef.current = msg.ratio;
-          onPositionChanged(activeChapter, total, msg.ratio);
+          onPositionChanged(activeChapter, total, msg.ratio, msg.page, msg.totalPages);
         } else if (msg.type === 'chapter') {
           const total = loadedBookRef.current?.spine.length ?? 1;
           const clamped = Math.max(1, Math.min(total, msg.chapter));
-          currentScrollRef.current = 0;
-          setPendingScrollRatio(0);
+          const targetRatio = msg.scrollRatio ?? 0;
+          currentScrollRef.current = targetRatio;
+          setPendingScrollRatio(targetRatio);
           setActiveChapter(clamped);
-          onPositionChanged(clamped, total, 0);
+          onPositionChanged(clamped, total, targetRatio);
         }
       } catch {
         // Ignore malformed bridge messages
@@ -190,6 +193,8 @@ export const EpubCanvas = memo(
         source={{ html }}
         style={[styles.webview, { backgroundColor: colors.background }]}
         containerStyle={{ backgroundColor: colors.background }}
+        scrollEnabled={false}
+        bounces={false}
         showsVerticalScrollIndicator={false}
         showsHorizontalScrollIndicator={false}
         javaScriptEnabled

@@ -85,10 +85,13 @@ export default function ReaderScreen() {
 
   const [currentPage, setCurrentPage] = useState(initialPage);
   const [currentScrollRatio, setCurrentScrollRatio] = useState(initialScrollRatio);
+  const [chapterPage, setChapterPage] = useState(1);
+  const [chapterTotalPages, setChapterTotalPages] = useState(1);
   const [totalPages, setTotalPages] = useState(book?.pageCount ?? 0);
   const [toc, setToc] = useState<TocItem[]>([]);
   const [chapterTitles, setChapterTitles] = useState<Record<number, string>>({});
-  const [controlsVisible, setControlsVisible] = useState(true);
+  // Start with menu hidden for EPUB (tap center to reveal, like ReadEra)
+  const [controlsVisible, setControlsVisible] = useState(!isEpub);
   const [tocOpen, setTocOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [readerError, setReaderError] = useState<string | null>(null);
@@ -97,7 +100,7 @@ export default function ReaderScreen() {
   const [activePassword, setActivePassword] = useState<string | undefined>(undefined);
   const [scrubberWidth, setScrubberWidth] = useState(1);
 
-  const chromeOpacity = useSharedValue(1);
+  const chromeOpacity = useSharedValue(isEpub ? 0 : 1);
   const originalBrightnessRef = useRef<number | null>(null);
   const pendingProgressRef = useRef<{
     page: number;
@@ -239,9 +242,17 @@ export default function ReaderScreen() {
   );
 
   const handleEpubPositionChanged = useCallback(
-    (chapter: number, numChapters: number, scrollRatio: number) => {
+    (
+      chapter: number,
+      numChapters: number,
+      scrollRatio: number,
+      subPage?: number,
+      subTotal?: number
+    ) => {
       setCurrentPage(chapter);
       setCurrentScrollRatio(scrollRatio);
+      if (subPage) setChapterPage(subPage);
+      if (subTotal) setChapterTotalPages(subTotal);
       if (numChapters > 0) setTotalPages(numChapters);
       const overall =
         numChapters > 0
@@ -333,9 +344,11 @@ export default function ReaderScreen() {
         : 0;
 
   const positionLabel = isEpub
-    ? totalPages > 0
-      ? `Chapter ${currentPage} of ${totalPages}`
-      : `Chapter ${currentPage}`
+    ? chapterTotalPages > 1
+      ? `${chapterTitles[currentPage] || `Chapter ${currentPage}`} · Page ${chapterPage} of ${chapterTotalPages}`
+      : totalPages > 0
+        ? `${chapterTitles[currentPage] || `Chapter ${currentPage}`} (${currentPage}/${totalPages})`
+        : `Chapter ${currentPage}`
     : totalPages > 0
       ? `${currentPage} of ${totalPages}`
       : `Page ${currentPage}`;
