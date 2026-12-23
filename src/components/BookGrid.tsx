@@ -41,6 +41,11 @@ export function BookGrid({ books, onPressBook, onLongPressBook }: BookGridProps)
             isPasswordProtected={book.isPasswordProtected}
             width={itemWidth}
           />
+          <View style={styles.progressSlot}>
+            {book.progress > 0 ? (
+              <ReadingProgress progress={book.progress} compact />
+            ) : null}
+          </View>
           <Text
             numberOfLines={2}
             style={[
@@ -51,13 +56,6 @@ export function BookGrid({ books, onPressBook, onLongPressBook }: BookGridProps)
           >
             {book.title}
           </Text>
-          {book.progress > 0 ? (
-            <ReadingProgress
-              progress={book.progress}
-              compact
-              style={styles.progress}
-            />
-          ) : null}
         </Pressable>
       ))}
     </View>
@@ -72,10 +70,12 @@ const styles = StyleSheet.create({
   item: {
     marginBottom: 8,
   },
-  title: {
-    marginTop: 10,
+  progressSlot: {
+    height: 2,
+    marginTop: 7,
+    justifyContent: 'center',
   },
-  progress: {
+  title: {
     marginTop: 7,
   },
 });
