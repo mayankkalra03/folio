@@ -118,7 +118,7 @@ export default function SettingsScreen() {
       <ScrollView
         contentContainerStyle={{
           paddingTop: insets.top + 16,
-          paddingBottom: 48,
+          paddingBottom: 20,
           paddingHorizontal: spacing.screenHorizontal,
         }}
         showsVerticalScrollIndicator={false}
@@ -458,14 +458,14 @@ export default function SettingsScreen() {
           ]}
         >
           <Text
-            style={{
-              fontFamily: fontFamilies.serifRegular,
-              fontSize: 24,
-              lineHeight: 30,
-              letterSpacing: -0.3,
-              color: colors.textMuted,
-              opacity: 0.55,
-            }}
+            style={[
+              typography.caption,
+              {
+                color: colors.textMuted,
+                letterSpacing: 0.4,
+                opacity: 0.7,
+              },
+            ]}
           >
             sidequest <Text style={{ color: colors.accent }}>•</Text> m
           </Text>
@@ -533,8 +533,8 @@ const styles = StyleSheet.create({
     paddingVertical: 9,
   },
   signoff: {
-    marginTop: 36,
-    paddingTop: 22,
+    marginTop: 24,
+    paddingTop: 14,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
 });
