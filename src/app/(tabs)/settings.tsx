@@ -449,6 +449,27 @@ export default function SettingsScreen() {
             {Updates.updateId ? ` · Update ${Updates.updateId.slice(0, 7)}` : ''}
           </Text>
         </View>
+
+        {/* Quiet Maker Sign-off */}
+        <View
+          style={[
+            styles.signoff,
+            { borderTopColor: colors.border },
+          ]}
+        >
+          <Text
+            style={{
+              fontFamily: fontFamilies.serifRegular,
+              fontSize: 24,
+              lineHeight: 30,
+              letterSpacing: -0.3,
+              color: colors.textMuted,
+              opacity: 0.55,
+            }}
+          >
+            sidequest <Text style={{ color: colors.accent }}>•</Text> m
+          </Text>
+        </View>
       </ScrollView>
     </View>
   );
@@ -510,5 +531,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingVertical: 9,
+  },
+  signoff: {
+    marginTop: 36,
+    paddingTop: 22,
+    borderTopWidth: StyleSheet.hairlineWidth,
   },
 });
