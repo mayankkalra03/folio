@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   GestureResponderEvent,
   LayoutChangeEvent,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -102,6 +103,7 @@ export default function ReaderScreen() {
 
   const chromeOpacity = useSharedValue(isEpub ? 0 : 1);
   const originalBrightnessRef = useRef<number | null>(null);
+  const didOverrideBrightnessRef = useRef(false);
   const pendingProgressRef = useRef<{
     page: number;
     total: number;
@@ -142,25 +144,32 @@ export default function ReaderScreen() {
     chromeOpacity.value = withTiming(controlsVisible ? 1 : 0, { duration: 180 });
   }, [controlsVisible, chromeOpacity]);
 
-  // Apply custom brightness while reading and restore on exit
+  // Only touch screen brightness when user explicitly chose a custom level;
+  // restore true system brightness on Android via restoreSystemBrightnessAsync().
   useEffect(() => {
     let mounted = true;
-    async function applyBrightness() {
+    async function syncBrightness() {
       try {
-        if (originalBrightnessRef.current === null) {
-          originalBrightnessRef.current = await Brightness.getBrightnessAsync();
-        }
-        if (!mounted) return;
         if (savedBrightness !== null) {
+          if (Platform.OS === 'ios' && originalBrightnessRef.current === null) {
+            originalBrightnessRef.current = await Brightness.getBrightnessAsync();
+          }
+          if (!mounted) return;
           await Brightness.setBrightnessAsync(savedBrightness);
-        } else if (originalBrightnessRef.current !== null) {
-          await Brightness.setBrightnessAsync(originalBrightnessRef.current);
+          didOverrideBrightnessRef.current = true;
+        } else if (didOverrideBrightnessRef.current) {
+          if (Platform.OS === 'android') {
+            await Brightness.restoreSystemBrightnessAsync();
+          } else if (originalBrightnessRef.current !== null) {
+            await Brightness.setBrightnessAsync(originalBrightnessRef.current);
+          }
+          didOverrideBrightnessRef.current = false;
         }
       } catch {
         // Brightness control may be unavailable on simulator/web
       }
     }
-    void applyBrightness();
+    void syncBrightness();
     return () => {
       mounted = false;
     };
@@ -168,7 +177,11 @@ export default function ReaderScreen() {
 
   useEffect(() => {
     return () => {
-      if (originalBrightnessRef.current !== null) {
+      if (!didOverrideBrightnessRef.current) return;
+      didOverrideBrightnessRef.current = false;
+      if (Platform.OS === 'android') {
+        void Brightness.restoreSystemBrightnessAsync().catch(() => {});
+      } else if (originalBrightnessRef.current !== null) {
         void Brightness.setBrightnessAsync(originalBrightnessRef.current).catch(() => {});
       }
     };
