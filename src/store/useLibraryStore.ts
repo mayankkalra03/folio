@@ -81,8 +81,12 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     try {
       const result = await pickAndImportPdfs();
       if (result && result.imported.length > 0) {
-        const books = await dbGetAllBooks();
-        set({ books });
+        const [books, bookmarks, collections] = await Promise.all([
+          dbGetAllBooks(),
+          dbGetAllBookmarks(),
+          dbGetAllCollections(),
+        ]);
+        set({ books, bookmarks, collections });
       }
       set({ isImporting: false });
       return result;

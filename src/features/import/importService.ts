@@ -15,6 +15,7 @@ import {
   extractEpubMetadata,
   validateZipHeader,
 } from '@/services/epubService';
+import { consumePendingRestoreForBook } from '@/services/backupService';
 import { generateId } from '@/utils/format';
 
 function isMeaningfulFileName(name: string): boolean {
@@ -141,7 +142,8 @@ export async function pickAndImportPdfs(): Promise<ImportResult | null> {
         };
 
         await dbInsertBook(book);
-        imported.push(book);
+        const restoredBook = await consumePendingRestoreForBook(book);
+        imported.push(restoredBook);
       } else {
         const metadata = await extractPdfMetadata(storedUri, fileName, copied.size);
         const resolvedFileName =
@@ -174,7 +176,8 @@ export async function pickAndImportPdfs(): Promise<ImportResult | null> {
         };
 
         await dbInsertBook(book);
-        imported.push(book);
+        const restoredBook = await consumePendingRestoreForBook(book);
+        imported.push(restoredBook);
       }
     } catch (err) {
       if (storedUri) {

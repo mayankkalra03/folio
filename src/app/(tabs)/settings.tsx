@@ -4,6 +4,7 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   View,
 } from 'react-native';
@@ -16,8 +17,10 @@ import {
   Library,
   Minus,
   Plus,
+  Smartphone,
   Sun,
   Trash2,
+  Upload,
 } from 'lucide-react-native';
 import { useTheme } from '@/theme';
 import { usePreferencesStore } from '@/store/usePreferencesStore';
@@ -27,6 +30,10 @@ import {
   calculateStorageUsage,
   exportLibraryBackupFile,
 } from '@/services/fileStorage';
+import {
+  buildBackupPayload,
+  pickAndRestoreBackup,
+} from '@/services/backupService';
 import { formatFileSize } from '@/utils/format';
 
 const THEME_OPTIONS: { value: ThemePreference; label: string }[] = [
@@ -48,15 +55,19 @@ export default function SettingsScreen() {
   const theme = usePreferencesStore((s) => s.theme);
   const readingMode = usePreferencesStore((s) => s.readingMode);
   const fitPolicy = usePreferencesStore((s) => s.fitPolicy);
+  const keepScreenAwake = usePreferencesStore((s) => s.keepScreenAwake);
   const customBrightness = usePreferencesStore((s) => s.customBrightness);
   const setTheme = usePreferencesStore((s) => s.setTheme);
   const setReadingMode = usePreferencesStore((s) => s.setReadingMode);
   const setFitPolicy = usePreferencesStore((s) => s.setFitPolicy);
+  const setKeepScreenAwake = usePreferencesStore((s) => s.setKeepScreenAwake);
   const setCustomBrightness = usePreferencesStore((s) => s.setCustomBrightness);
+  const hydratePreferences = usePreferencesStore((s) => s.hydrate);
 
   const books = useLibraryStore((s) => s.books);
   const bookmarks = useLibraryStore((s) => s.bookmarks);
   const collections = useLibraryStore((s) => s.collections);
+  const loadLibrary = useLibraryStore((s) => s.loadLibrary);
   const deleteCollection = useLibraryStore((s) => s.deleteCollection);
 
   const [storageBytes, setStorageBytes] = useState(0);
@@ -78,23 +89,7 @@ export default function SettingsScreen() {
 
   const handleExportBackup = async () => {
     try {
-      const payload = {
-        app: 'Folio',
-        version: '1.0.0',
-        exportedAt: new Date().toISOString(),
-        books: books.map((b) => ({
-          title: b.title,
-          author: b.author,
-          fileName: b.fileName,
-          pageCount: b.pageCount,
-          currentPage: b.currentPage,
-          progress: b.progress,
-          addedAt: b.addedAt,
-          lastOpenedAt: b.lastOpenedAt,
-        })),
-        bookmarks,
-        collections,
-      };
+      const payload = await buildBackupPayload();
       const shared = await exportLibraryBackupFile(payload);
       if (!shared) {
         Alert.alert('Export unavailable', 'Sharing is not available on this device.');
@@ -103,6 +98,47 @@ export default function SettingsScreen() {
       Alert.alert(
         'Export failed',
         err instanceof Error ? err.message : 'Unable to export backup.'
+      );
+    }
+  };
+
+  const handleRestoreBackup = async () => {
+    try {
+      const summary = await pickAndRestoreBackup();
+      if (!summary) return;
+
+      await Promise.all([loadLibrary(), hydratePreferences()]);
+
+      const parts: string[] = [];
+      if (summary.matchedBooks > 0) {
+        parts.push(
+          `Restored progress for ${summary.matchedBooks} ${summary.matchedBooks === 1 ? 'book' : 'books'}`
+        );
+      }
+      if (summary.restoredBookmarks > 0) {
+        parts.push(
+          `${summary.restoredBookmarks} ${summary.restoredBookmarks === 1 ? 'bookmark' : 'bookmarks'}`
+        );
+      }
+      if (summary.restoredCollections > 0) {
+        parts.push(
+          `${summary.restoredCollections} ${summary.restoredCollections === 1 ? 'collection' : 'collections'}`
+        );
+      }
+      if (summary.restoredPreferences) {
+        parts.push('reading settings');
+      }
+
+      let message = parts.length > 0 ? `${parts.join(', ')}.` : 'Backup loaded.';
+      if (summary.pendingBooks > 0) {
+        message += `\n\n${summary.pendingBooks} ${summary.pendingBooks === 1 ? 'book is' : 'books are'} queued — their progress and bookmarks will automatically restore as soon as you re-import those files.`;
+      }
+
+      Alert.alert('Backup restored', message);
+    } catch (err) {
+      Alert.alert(
+        'Restore failed',
+        err instanceof Error ? err.message : 'Unable to restore backup.'
       );
     }
   };
@@ -319,6 +355,31 @@ export default function SettingsScreen() {
               )}
             </View>
           </View>
+
+          {/* Keep Screen Awake */}
+          <View
+            style={[
+              styles.row,
+              { borderTopColor: colors.border, borderTopWidth: StyleSheet.hairlineWidth },
+            ]}
+          >
+            <View style={styles.rowLeft}>
+              <Smartphone size={iconSize.md} color={colors.textSecondary} strokeWidth={iconStroke} />
+              <View style={{ flex: 1 }}>
+                <Text style={[typography.body, { color: colors.text }]}>Keep screen awake</Text>
+                <Text style={[typography.caption, { color: colors.textMuted }]}>
+                  Prevent sleep while reading
+                </Text>
+              </View>
+            </View>
+            <Switch
+              value={keepScreenAwake}
+              onValueChange={setKeepScreenAwake}
+              trackColor={{ false: colors.border, true: colors.accent }}
+              thumbColor={keepScreenAwake ? '#FCFBF8' : colors.surface}
+              accessibilityLabel="Keep screen awake while reading"
+            />
+          </View>
         </View>
 
         {/* Library */}
@@ -367,10 +428,30 @@ export default function SettingsScreen() {
               <Download size={iconSize.md} color={colors.textSecondary} strokeWidth={iconStroke} />
               <View>
                 <Text style={[typography.body, { color: colors.text }]}>
-                  Export catalog & bookmarks
+                  Export reading backup
                 </Text>
                 <Text style={[typography.caption, { color: colors.textMuted }]}>
-                  Save a backup copy of your reading list
+                  Save progress, bookmarks, collections & settings
+                </Text>
+              </View>
+            </View>
+          </Pressable>
+
+          <Pressable
+            onPress={() => void handleRestoreBackup()}
+            style={({ pressed }) => [
+              styles.row,
+              { borderTopColor: colors.border, borderTopWidth: StyleSheet.hairlineWidth, opacity: pressed ? 0.65 : 1 },
+            ]}
+          >
+            <View style={styles.rowLeft}>
+              <Upload size={iconSize.md} color={colors.textSecondary} strokeWidth={iconStroke} />
+              <View>
+                <Text style={[typography.body, { color: colors.text }]}>
+                  Restore from backup
+                </Text>
+                <Text style={[typography.caption, { color: colors.textMuted }]}>
+                  Import a saved backup & auto-match books
                 </Text>
               </View>
             </View>
