@@ -1,6 +1,6 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { Minus, Plus, Sun } from 'lucide-react-native';
+import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { Minus, Plus, Smartphone, Sun } from 'lucide-react-native';
 import { useTheme } from '@/theme';
 import { usePreferencesStore } from '@/store/usePreferencesStore';
 import { BottomSheet } from '@/components/BottomSheet';
@@ -23,9 +23,11 @@ export function ReaderSettingsSheet({
   const readingMode = usePreferencesStore((s) => s.readingMode);
   const fitPolicy = usePreferencesStore((s) => s.fitPolicy);
   const theme = usePreferencesStore((s) => s.theme);
+  const keepScreenAwake = usePreferencesStore((s) => s.keepScreenAwake);
   const setReadingMode = usePreferencesStore((s) => s.setReadingMode);
   const setFitPolicy = usePreferencesStore((s) => s.setFitPolicy);
   const setTheme = usePreferencesStore((s) => s.setTheme);
+  const setKeepScreenAwake = usePreferencesStore((s) => s.setKeepScreenAwake);
 
   const stepBrightness = (delta: number) => {
     const base = brightness ?? 0.65;
@@ -208,6 +210,26 @@ export function ReaderSettingsSheet({
           ) : null}
         </View>
       </View>
+
+      {/* Keep screen awake */}
+      <View style={[styles.toggleRow, { borderTopColor: colors.border }]}>
+        <View style={[styles.brightnessLeft, { flex: 1, marginRight: 12 }]}>
+          <Smartphone size={iconSize.md} color={colors.textSecondary} strokeWidth={iconStroke} />
+          <View style={{ flex: 1 }}>
+            <Text style={[typography.body, { color: colors.text }]}>Keep screen awake</Text>
+            <Text style={[typography.caption, { color: colors.textMuted }]}>
+              Prevent sleep while reading
+            </Text>
+          </View>
+        </View>
+        <Switch
+          value={keepScreenAwake}
+          onValueChange={setKeepScreenAwake}
+          trackColor={{ false: colors.border, true: colors.accent }}
+          thumbColor={keepScreenAwake ? '#FCFBF8' : colors.surface}
+          accessibilityLabel="Keep screen awake while reading"
+        />
+      </View>
     </BottomSheet>
   );
 }
@@ -229,6 +251,14 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginTop: 20,
     paddingTop: 16,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  toggleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 14,
+    paddingTop: 14,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
   brightnessLeft: {

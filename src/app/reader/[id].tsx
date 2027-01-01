@@ -9,11 +9,12 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Brightness from 'expo-brightness';
 import * as Haptics from 'expo-haptics';
+import { requireOptionalNativeModule } from 'expo-modules-core';
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
@@ -38,6 +39,21 @@ import { EpubSettingsSheet } from '@/features/reader/EpubSettingsSheet';
 import { EmptyState } from '@/components/EmptyState';
 import { formatProgressPercent } from '@/utils/format';
 
+const READER_KEEP_AWAKE_TAG = 'folio-reader';
+
+const keepAwakeModule = requireOptionalNativeModule<{
+  activate?: (tag: string) => Promise<void>;
+  deactivate?: (tag: string) => Promise<void>;
+}>('ExpoKeepAwake');
+
+function activateReaderKeepAwake() {
+  void keepAwakeModule?.activate?.(READER_KEEP_AWAKE_TAG)?.catch(() => {});
+}
+
+function deactivateReaderKeepAwake() {
+  void keepAwakeModule?.deactivate?.(READER_KEEP_AWAKE_TAG)?.catch(() => {});
+}
+
 export default function ReaderScreen() {
   const { id, page: pageParam, location: locationParam } = useLocalSearchParams<{
     id: string;
@@ -56,6 +72,7 @@ export default function ReaderScreen() {
 
   const readingMode = usePreferencesStore((s) => s.readingMode);
   const fitPolicy = usePreferencesStore((s) => s.fitPolicy);
+  const keepScreenAwake = usePreferencesStore((s) => s.keepScreenAwake);
   const savedBrightness = usePreferencesStore((s) => s.customBrightness);
   const setSavedBrightness = usePreferencesStore((s) => s.setCustomBrightness);
   const epubFontFamily = usePreferencesStore((s) => s.epubFontFamily);
@@ -143,6 +160,19 @@ export default function ReaderScreen() {
   useEffect(() => {
     chromeOpacity.value = withTiming(controlsVisible ? 1 : 0, { duration: 180 });
   }, [controlsVisible, chromeOpacity]);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!keepScreenAwake) {
+        deactivateReaderKeepAwake();
+        return;
+      }
+      activateReaderKeepAwake();
+      return () => {
+        deactivateReaderKeepAwake();
+      };
+    }, [keepScreenAwake])
+  );
 
   // Only touch screen brightness when user explicitly chose a custom level;
   // restore true system brightness on Android via restoreSystemBrightnessAsync().
